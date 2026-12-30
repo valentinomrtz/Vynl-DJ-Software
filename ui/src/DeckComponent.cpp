@@ -53,6 +53,14 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     longer_.setButtonText(">");
     longer_.setTitle(utf8("Bucles más largos") + letter);
     longer_.onClick = [this] { ++firstLoop_; layoutLoops(); };
+    zoomOut_.setTitle(utf8("Ver más canción") + letter);
+    zoomOut_.onClick = [this] { zoom(2.0); };
+    zoomIn_.setTitle(utf8("Ver más de cerca") + letter);
+    zoomIn_.onClick = [this] { zoom(0.5); };
+    detail_.onZoom = [this](double level) {
+        updateZoom();
+        if (onZoom) onZoom(level);
+    };
     keyTap_.setTitle("Cambiar el tono" + letter);
     keyTap_.onClick = [this] { setPadMode(padMode_ == PadMode::key ? PadMode::cues : PadMode::key); };
     gridTap_.setTitle("Corregir la rejilla" + letter);
@@ -103,7 +111,7 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     overview_.onSeek = [this](double frame) { engine_.seek(deck_, frame); };
     detail_.onTouch = [this](bool down) { engine_.touch(deck_, down && audioRunning_); };
     detail_.onScratch = [this](double frames) { scratch(frames / track_->sampleRate); };
-    for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &keyLock_, &tempo_})
+    for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &keyLock_, &tempo_, &zoomOut_, &zoomIn_})
         addAndMakeVisible(c);
     updateCells();
     setPadMode(PadMode::cues);
@@ -766,6 +774,15 @@ void DeckComponent::resized() {
     overview_.setBounds(area.removeFromBottom(34));
     area.removeFromBottom(1);
     detail_.setBounds(area);
+    // Sobre la parte ya sonada, que es la que menos se mira.
+    auto corner = area.removeFromBottom(30).removeFromLeft(69);
+    zoomOut_.setBounds(corner.removeFromLeft(34));
+    zoomIn_.setBounds(corner.removeFromRight(34));
+}
+
+void DeckComponent::updateZoom() {
+    zoomOut_.setEnabled(zoomLevel() < WaveformView::kMaxZoom);
+    zoomIn_.setEnabled(zoomLevel() > WaveformView::kMinZoom);
 }
 
 void DeckComponent::layoutPads() {

@@ -56,6 +56,9 @@ public:
     bool loops(double beats) const { return std::abs(loopBeats() - beats) < 0.01; }
     bool loopOpen() const { return loopOpen_; }
     bool stemOn(size_t index) const { return stemsReady_ && stemCells_[index]->getValue() > 0.0; }
+    void zoom(double factor) { detail_.zoom(factor); }
+    void setZoom(double level) { detail_.setZoom(level); updateZoom(); }
+    double zoomLevel() const { return detail_.zoomLevel(); }
     void setTempoRange(double percent);
     void nudgeTempo(double percent) { tempo_.setValue(tempo_.getValue() + percent, juce::sendNotificationSync); }
     void bend(int direction); // mientras se mantiene: -1 frena, 1 acelera, 0 suelta
@@ -78,6 +81,7 @@ public:
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void()> onTrackChanged;
     std::function<void(const juce::File&, double bpm)> onGridChanged;
+    std::function<void(double)> onZoom;
     std::function<void(bool)> onKeyLock, onQuantize;
     void setKeyLock(bool on);
 
@@ -104,6 +108,7 @@ private:
     void updateCells();
     void updatePads();
     void pad(size_t index, bool down);
+    void updateZoom();
     void layoutPads();
     void layoutLoops();
     void gridPad(size_t index);
@@ -165,7 +170,7 @@ private:
     WaveformView detail_, overview_;
     Cell play_, cue_, sync_, keyLock_;
     std::array<Cell, 11> loops_;
-    Cell shorter_, longer_;
+    Cell shorter_, longer_, zoomOut_{"-"}, zoomIn_{"+"};
     HeaderTap keyTap_, gridTap_;
     std::array<Cell, 8> hotCues_, pads_;
     std::array<Cell, 5> modes_;

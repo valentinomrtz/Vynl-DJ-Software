@@ -57,6 +57,14 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
         deck->onKeyLock = [this, key](bool on) { settings_.setValue(key, on); };
         addAndMakeVisible(deck);
     }
+    // Las dos ondas, siempre a la misma escala: así se comparan de un vistazo.
+    for (auto* deck : decks_) {
+        deck->setZoom(settings_.getDoubleValue("waveZoom", WaveformView::kUsualZoom));
+        deck->onZoom = [this](double level) {
+            settings_.setValue("waveZoom", level);
+            for (auto* other : decks_) other->setZoom(level);
+        };
+    }
     decks_[0]->setOther(*decks_[1]);
     decks_[1]->setOther(*decks_[0]);
     for (const auto& [path, grid] : grids_.all()) sources_.setBpm(juce::File(path), grid.bpm);
@@ -106,9 +114,17 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
 
     connectController();
 
-    logo_ = juce::Drawable::parseSVGPath(
-        "M0 0h9l6.5 13L22 0h9L20.500 20h-10zM32 0h9.500l6 7 6-7H63L51.700 12.600V20h-8.400v-7.400z"
-        "M66 20V0h8.500l11 11.500V0H94v20h-8.500l-11-11.500V20zM98 0h8.400v13.500H118V20H98z");
+    logo_ = juce::Drawable::parseSVGPath( // ui/images/logo.svg
+        "M482 372.5A11.5 11.5 0 0 1 505 372.5V381.5A11.5 11.5 0 0 1 482 381.5ZM536 363.5A13.5 13.5 0 0 1 563 363.5V390.5A13.5 13.5 0 0 1 53"
+        "6 390.5ZM595 352.0A16.0 16.0 0 0 1 627 352.0V397.0A16.0 16.0 0 0 1 595 397.0ZM659 336.0A17.0 17.0 0 0 1 693 336.0V411.0A17.0 17.0 "
+        "0 0 1 659 411.0ZM726 309.5A17.5 17.5 0 0 1 761 309.5V426.5A17.5 17.5 0 0 1 726 426.5ZM795 279.5A18.5 18.5 0 0 1 832 279.5V447.5A18"
+        ".5 18.5 0 0 1 795 447.5ZM869 243.5A18.5 18.5 0 0 1 906 243.5V473.5A18.5 18.5 0 0 1 869 473.5ZM942 279.5A18.5 18.5 0 0 1 979 279.5V"
+        "447.5A18.5 18.5 0 0 1 942 447.5ZM1013 310.0A18.0 18.0 0 0 1 1049 310.0V426.0A18.0 18.0 0 0 1 1013 426.0ZM1082 336.0A17.0 17.0 0 0 "
+        "1 1116 336.0V411.0A17.0 17.0 0 0 1 1082 411.0ZM1148 352.0A16.0 16.0 0 0 1 1180 352.0V397.0A16.0 16.0 0 0 1 1148 397.0ZM1212 363.5A"
+        "13.5 13.5 0 0 1 1239 363.5V390.5A13.5 13.5 0 0 1 1212 390.5ZM1270 372.5A11.5 11.5 0 0 1 1293 372.5V381.5A11.5 11.5 0 0 1 1270 381."
+        "5ZM300 535H352L462.5 632.7L573 535H624L494 650Q481.5 661 462.5 661Q443.5 661 430 650ZM635 535H687.5L774.5 590L861.5 535H914L793.5 "
+        "616.5V661H756V616.5ZM933 661V567Q933 535 965 535Q981 535 994 541L1152 630.5V535H1190V629Q1190 661 1156 661Q1141 661 1129 655L971 5"
+        "65.5V661ZM1226 535H1264V612Q1264 629 1281 629H1469V661H1270Q1226 661 1226 621Z");
     setOpaque(true);
     setWantsKeyboardFocus(true);
     setSize(1280, 800);
@@ -248,6 +264,8 @@ void MainComponent::run(const Binding& b, bool down) {
         case C::loopForward: return deck.moveLoop(1);
         case C::jogScratch: jogMode_ = jogMode_ == JogMode::scratch ? JogMode::mix : JogMode::scratch; return;
         case C::jogSearch: jogMode_ = jogMode_ == JogMode::search ? JogMode::mix : JogMode::search; return;
+        case C::zoomIn: return decks_[0]->zoom(0.5);
+        case C::zoomOut: return decks_[0]->zoom(2.0);
         case C::record: return toggleRecording();
         default: return;
     }
@@ -495,6 +513,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         sources_.focusSearch();
         return true;
     }
+    if (const auto c = key.getTextCharacter(); c == '+' || c == '-') {
+        decks_[0]->zoom(c == '+' ? 0.5 : 2.0);
+        return true;
+    }
     if (key != juce::KeyPress::spaceKey) return false;
     decks_.getFirst()->togglePlay();
     return true;
@@ -504,11 +526,8 @@ void MainComponent::paint(juce::Graphics& g) {
     g.fillAll(theme::gap);
     g.setColour(theme::background);
     g.fillRect(getLocalBounds().removeFromTop(kTopBar));
-    const juce::Rectangle<float> logo(16.0f, 0.5f * (kTopBar - 20.0f), 118.0f, 20.0f);
     g.setColour(theme::text);
-    g.fillPath(logo_, juce::AffineTransform::translation(logo.getPosition()));
-    g.setColour(theme::background);
-    for (const float y : {5.7f, 9.5f, 13.3f}) g.fillRect(logo.getX(), logo.getY() + y, logo.getWidth(), 1.1f);
+    g.fillPath(logo_, logo_.getTransformToScaleToFit(16.0f, 7.0f, 118.0f, kTopBar - 14.0f, true));
 
     g.setFont(theme::body(12.0f));
     g.setColour(deviceFailed_ ? theme::error : theme::dimText);

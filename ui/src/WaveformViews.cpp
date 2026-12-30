@@ -150,18 +150,22 @@ void WaveformView::drawWave(juce::Graphics& g) {
 
 void WaveformView::drawGrid(juce::Graphics& g) {
     const double spacing = marks_.framesPerBeat / framesPerPixel();
-    if (marks_.framesPerBeat <= 0.0 || spacing < 5.0) return;
+    if (marks_.framesPerBeat <= 0.0 || spacing <= 0.0) return;
+    // De lejos, solo los compases, o uno de cada cuatro; y los números que quepan.
+    std::int64_t step = 1, numbered = 4;
+    while (spacing * static_cast<double>(step) < 6.0) step *= 4;
+    while (spacing * static_cast<double>(numbered) < 34.0) numbered *= 4;
     const auto height = static_cast<float>(getHeight());
-    auto beat = static_cast<std::int64_t>(std::ceil((frameAtLeft() - marks_.firstBeat) / marks_.framesPerBeat));
+    auto beat = static_cast<std::int64_t>(std::ceil((frameAtLeft() - marks_.firstBeat) / marks_.framesPerBeat / static_cast<double>(step))) * step;
     g.setFont(theme::label(10.5f));
-    for (;; ++beat) {
+    for (;; beat += step) {
         const double frame = marks_.firstBeat + static_cast<double>(beat) * marks_.framesPerBeat;
         const auto x = static_cast<float>((frame - frameAtLeft()) / framesPerPixel());
         if (x > static_cast<float>(getWidth())) return;
-        const bool bar = beat % 4 == 0;
+        const bool bar = beat % (4 * step) == 0;
         g.setColour(theme::text.withAlpha(bar ? 0.45f : 0.16f));
         g.fillRect(x, 0.0f, 1.0f, height);
-        if (bar && beat >= 0) g.drawText(juce::String(beat / 4 + 1), juce::Rectangle<float>(x + 4.0f, height - 15.0f, 40.0f, 13.0f), juce::Justification::centredLeft);
+        if (beat % numbered == 0 && beat >= 0) g.drawText(juce::String(beat / 4 + 1), juce::Rectangle<float>(x + 4.0f, height - 15.0f, 40.0f, 13.0f), juce::Justification::centredLeft);
     }
 }
 
@@ -218,7 +222,15 @@ void WaveformView::requestSeek(double frame) {
 
 void WaveformView::zoom(double factor) {
     if (mode_ == Mode::overview) return;
-    zoom_ = juce::jlimit(static_cast<double>(kDetailFramesPerPoint), 2048.0, zoom_ * factor);
+    const double before = zoom_;
+    setZoom(zoom_ * factor);
+    if (onZoom && !juce::exactlyEqual(before, zoom_)) onZoom(zoom_);
+}
+
+void WaveformView::setZoom(double framesPerPixel) {
+    framesPerPixel = juce::jlimit(kMinZoom, kMaxZoom, framesPerPixel);
+    if (juce::exactlyEqual(framesPerPixel, zoom_)) return;
+    zoom_ = framesPerPixel;
     tiles_.clear();
     repaint();
 }

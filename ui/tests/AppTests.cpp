@@ -302,6 +302,27 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             app.setSize(1280, 800);
             click("Pads CUES A");
         }
+        { // zoom de la onda
+            auto* a = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+            auto* b = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play B")->getParentComponent());
+            auto* out = find<Cell>(app, utf8("Ver más canción B"));
+            auto* in = find<Cell>(app, utf8("Ver más de cerca A"));
+            const double usual = a->zoomLevel();
+            out->onClick();
+            check(a->zoomLevel() == 2.0 * usual && b->zoomLevel() == 2.0 * usual, "zoom: los dos decks a la vez");
+            if (arguments.size() > 1) for (auto* deck : {a, b}) deck->skip(40.0);
+            for (int i = 0; i < 10; ++i) out->onClick();
+            frames(4);
+            check(a->zoomLevel() == WaveformView::kMaxZoom && !out->isEnabled(), "zoom: tope al alejar");
+            snap(app, "zoom-lejos.png");
+            for (int i = 0; i < 12; ++i) in->onClick();
+            frames(4);
+            check(a->zoomLevel() == WaveformView::kMinZoom && !in->isEnabled(), "zoom: tope al acercar");
+            snap(app, "zoom-cerca.png");
+            app.keyPressed(juce::KeyPress('-', {}, '-'));
+            app.keyPressed(juce::KeyPress('-', {}, '-'));
+            check(a->zoomLevel() == usual && settings.getDoubleValue("waveZoom") == usual, "zoom: teclas, y se recuerda");
+        }
         { // ajustes
             const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
             find<Cell>(app, "Abrir ajustes")->onClick();

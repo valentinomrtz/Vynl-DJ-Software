@@ -15,7 +15,7 @@ enum class Command {
     fx11, fx12, fx13, fx21, fx22, fx23,
     slip, quantize, reverse, censor, loopIn, loopOut, loopHalf, loopDouble, loopBack, loopForward,
     roll8, roll4, roll2, roll1, beatsBack16, beatsForward16, keyDown, keyUp, keyMatch,
-    listUp, listDown, folderOut, folderIn, jogScratch, jogSearch, layer, record,
+    listUp, listDown, folderOut, folderIn, jogScratch, jogSearch, zoomIn, zoomOut, layer, record,
     // Mandos con recorrido
     volume, high, mid, low, gain, filter, fxMix1, fxMix2, crossfader
 };

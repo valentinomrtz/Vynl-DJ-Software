@@ -102,6 +102,7 @@ prototipo sea idéntica.
   CUANT (cuantizar) y REV (marcha atrás). Con slip, una línea verde marca por dónde seguiría la canción.
 - «Ajustes» ocupa la pantalla bajo la barra superior, sin parar la música: controladora, sonido y general.
 - En táctil, **la forma de onda es el jog**: arrastrar mueve, pellizcar amplía.
+- El zoom es el mismo en los dos decks, para poder comparar las ondas.
 - La raya bajo BPM y Tono, en la cabecera del deck, indica que se pueden tocar: abren los botones de
   corregir la rejilla y de cambiar el tono.
 - Lo que ya ha sonado en la sesión queda apagado en la lista.

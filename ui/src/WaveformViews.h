@@ -22,6 +22,12 @@ public:
     std::function<void(bool down)> onTouch;        // detalle: la mano en el plato...
     std::function<void(double frames)> onScratch;  // ...y cuánto lo mueve
 
+    std::function<void(double)> onZoom;            // detalle: ha cambiado
+    void zoom(double factor);                      // mayor que 1, se ve más canción
+    double zoomLevel() const { return zoom_; }
+    void setZoom(double framesPerPixel);
+    static constexpr double kMinZoom = 64.0, kMaxZoom = 8192.0, kUsualZoom = 256.0;
+
     void setTrack(std::shared_ptr<const LoadedTrack> track);
     void setMarks(const WaveMarks& marks);
     void setState(const vynl::DeckState& state);
@@ -40,7 +46,6 @@ private:
     double framesPerPixel() const;
     double frameAtLeft() const;
     void requestSeek(double frame);
-    void zoom(double factor);
     void drawWave(juce::Graphics& g);
     using Tile = std::array<juce::Image, 3>; // una capa por banda
     Tile drawTile(std::int64_t index) const;
@@ -51,7 +56,7 @@ private:
     std::shared_ptr<const LoadedTrack> track_;
     WaveMarks marks_;
     vynl::DeckState state_;
-    double zoom_ = 256.0; // frames por píxel en modo detalle
+    double zoom_ = kUsualZoom; // frames por píxel en modo detalle
     float dragX_ = 0.0f;
     int finger_ = -1; // el que mueve la onda; el segundo solo amplía
     // La onda se dibuja una vez por tramos y después solo se desplaza.

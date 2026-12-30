@@ -74,6 +74,8 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::folderIn, "entrar", "Entrar en la carpeta", "Biblioteca", false, false},
         {C::jogScratch, "scratch", "Scratch con el jog", "General", false, false},
         {C::jogSearch, "buscar", "Buscar con el jog", "General", false, false},
+        {C::zoomIn, "acercar", "Acercar la onda", "General", false, false},
+        {C::zoomOut, "alejar", "Alejar la onda", "General", false, false},
         {C::layer, "capa", "Segunda función", "General", false, false},
         {C::record, "grabar", "Grabar", "General", false, false},
         {C::volume, "volumen", "Volumen", "Mezclador", true, true},

@@ -3,7 +3,8 @@ FetchContent_Declare(JUCE
   GIT_TAG 9.0.7 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-juce_add_gui_app(vynl_app PRODUCT_NAME "VYNL" COMPANY_NAME "VYNL" BUNDLE_ID "app.vynl")
+juce_add_gui_app(vynl_app PRODUCT_NAME "VYNL" COMPANY_NAME "VYNL" BUNDLE_ID "app.vynl"
+  ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/images/icono.png ICON_SMALL ${CMAKE_CURRENT_SOURCE_DIR}/images/icono-pequeno.png)
 target_sources(vynl_app PRIVATE
   src/Main.cpp src/MainComponent.cpp src/DeckComponent.cpp
   src/WaveformViews.cpp src/TrackLoader.cpp src/Theme.cpp src/Controls.cpp src/MixerComponent.cpp

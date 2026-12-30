@@ -1,3 +1,5 @@
+<img src="ui/images/icono.png" width="96" alt="">
+
 # VYNL
 
 Aplicación de DJ propia para controladora y pantalla táctil, pensada para poder
@@ -28,7 +30,7 @@ Faltan la Traktor S2 MK3 y terminar de probar los stems.
 |---|---|
 | `engine/` | Motor de audio |
 | `core/` | Lógica sin interfaz: búsqueda, carpetas y tonalidades |
-| `ui/` | Interfaz |
+| `ui/` | Interfaz. Logo e iconos en `ui/images`, generados con `tools/logo.py` |
 | `stems/` | Separador de stems, programa aparte |
 | `mappings/` | Mapeos de controladoras |
 | `docs/` | Investigación, decisiones y mediciones |
@@ -48,7 +50,7 @@ las Build Tools. La primera compilación descarga JUCE, hidapi y Catch2.
 
 `compilar.bat` también pasa las pruebas del motor. La barra espaciadora hace play/pausa en el deck A.
 
-Doble clic en un control lo devuelve a su sitio, la rueda sobre la onda amplía y el botón
+Doble clic en un control lo devuelve a su sitio, la rueda, el pellizco o los botones - y + acercan y alejan la onda y el botón
 derecho sobre un hot cue lo borra.
 
 ### Linux
