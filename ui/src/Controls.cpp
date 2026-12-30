@@ -164,7 +164,13 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
         return;
     }
     g.setFont(theme::strong(13.0f));
-    g.drawText(getButtonText(), space, juce::Justification::centred);
+    // En dos líneas si no cabe en una, y más estrecho antes que partir una palabra.
+    const auto room = static_cast<float>(area.getWidth() - 6);
+    float longest = 0.0f;
+    for (const auto& word : juce::StringArray::fromTokens(getButtonText(), " ", ""))
+        longest = std::max(longest, juce::GlyphArrangement::getStringWidth(theme::strong(13.0f), word));
+    if (longest > room) g.setFont(theme::label(juce::jlimit(9.5f, 11.5f, 14.5f * room / longest)));
+    g.drawFittedText(getButtonText(), area.reduced(3, 0), juce::Justification::centred, 2, 0.85f);
 }
 
 void Cell::buttonStateChanged() {

@@ -9,6 +9,7 @@ struct Track {
     std::vector<float> left;
     std::vector<float> right; // mismo tamaño que left
     double sampleRate = 44100.0;
+    std::vector<std::int64_t> attacks; // golpes, en orden; los usa el bloqueo de tono (véase Attacks.h)
 
     std::int64_t frames() const noexcept { return static_cast<std::int64_t>(left.size()); }
     bool valid() const noexcept {

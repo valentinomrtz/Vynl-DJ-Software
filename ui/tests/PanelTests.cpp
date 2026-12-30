@@ -79,7 +79,12 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
             juce::PNGImageFormat().writeImageToStream(panel.createComponentSnapshot(panel.getLocalBounds()), out);
         };
 
-        check(waitFor([&] { return says("1 canciones"); }), "panel: biblioteca local");
+        check(waitFor([&] { return says("1 canción"); }), "panel: biblioteca local");
+        auto* box = find<juce::TextEditor>(panel, [](auto& x) { return x.getTitle() == "Buscar"; });
+        box->setText("rele");
+        check(says("1 canción"), "panel: busca sin tildes");
+        check(click(panel, "Artista") && says("Nada con ese nombre"), "panel: buscar solo por artista");
+        check(click(panel, "×") && box->isEmpty() && says("1 canción") && click(panel, "Todo"), "panel: borrar la búsqueda");
         check(click(panel, "Spotify") && waitFor([&] { return says("Elige una lista"); }), "panel: listas de Spotify");
         auto* playlists = list("Listas");
         check(playlists != nullptr && playlists->getListBoxModel()->getNumRows() == 53, "panel: 53 listas");
@@ -125,7 +130,7 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         // Pedir otra lista enseguida no debe mezclar resultados.
         playlists->selectRow(2);
         playlists->selectRow(0);
-        check(waitFor([&] { return says("1 canciones: 1 en tu disco"); }), "panel: gana la última lista pedida");
+        check(waitFor([&] { return says("1 canción: 1 en tu disco"); }), "panel: gana la última lista pedida");
         check(click(panel, "SoundCloud") && says("Artist Pro"), "panel: SoundCloud sin conectar");
         snap("soundcloud.png");
         check(click(panel, "Spotify") && waitFor([&] { return says("Elige una lista"); }) && click(panel, "Desconectar")

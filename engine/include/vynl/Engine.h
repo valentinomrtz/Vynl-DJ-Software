@@ -1,4 +1,5 @@
 #pragma once
+#include "vynl/Fx.h"
 #include "vynl/SpscQueue.h"
 #include "vynl/Track.h"
 #include <array>
@@ -70,11 +71,20 @@ public:
     // Los valores se recortan a su rango y los no finitos se ignoran.
     void setTempo(int deck, double ratio); // 0.5 a 2, 1 = velocidad original
     void setVolume(int deck, float level); // 0 a 1
+    void setKeyLock(int deck, bool on);    // cambiar el tempo sin cambiar el tono
     void setPfl(int deck, bool on);
     void setTrim(int deck, float db);               // -24 a 12
     void setEq(int deck, EqBand band, float db);    // -40 a 6
     void setFilter(int deck, float position);       // -1 paso bajo, 0 nada, 1 paso alto
     void setCrossfader(float position);             // 0 = deck 0, 1 = deck 1; en el centro suenan los dos
+    // Efectos: dos unidades de tres en cadena, que cada deck usa o no. Van tras el fader y el
+    // crossfader, así que los ecos siguen al cerrarlos; la preescucha suena sin ellos.
+    void setFxType(int unit, int slot, FxType type);
+    void setFxOn(int unit, int slot, bool on);
+    void setFxAmount(int unit, int slot, float amount); // 0 a 1
+    void setFxMix(int unit, float mix);                 // 0 a 1
+    void setFxAssign(int unit, int deck, bool on);
+
     void setMasterGain(float level);       // 0 a 1
     void setCueGain(float level);          // 0 a 1
     void setCueMix(float mix);             // 0 = solo cue, 1 = solo máster
@@ -87,7 +97,9 @@ public:
 
     // --- Hilo de audio ---
     // Canales 1-2: máster. Canales 3-4: auriculares. Los punteros nulos se saltan.
-    void process(float* const* outputs, int channelCount, int frames) noexcept;
+    // recording: dos canales donde copiar el máster tal como suena, o nullptr.
+    void process(float* const* outputs, int channelCount, int frames,
+                 float* const* recording = nullptr) noexcept;
 
 private:
     enum class CommandType { load, play, pause, togglePlay, cuePress, cueRelease, seek, setLoop, clearLoop,
@@ -115,12 +127,24 @@ private:
     // Más capacidad que kMaxTracksAlive: nunca puede llenarse.
     SpscQueue<const Track*, 64> retired_;
 
+    struct FxControls {
+        std::array<std::atomic<FxType>, kFxSlots> type{};
+        std::array<std::atomic<bool>, kFxSlots> on{};
+        std::array<std::atomic<float>, kFxSlots> amount{};
+        std::atomic<float> mix{0.5f};
+    };
+    bool validSlot(int unit, int slot) const noexcept {
+        return unit >= 0 && unit < kFxUnits && slot >= 0 && slot < kFxSlots;
+    }
+    std::array<FxControls, kFxUnits> fx_;
+
     std::atomic<float> masterGain_{1.0f};
     std::atomic<float> cueGain_{1.0f};
     std::atomic<float> cueMix_{0.0f};
     std::atomic<float> crossfader_{0.5f};
     std::atomic<TwoChannelMode> twoChannelMode_{TwoChannelMode::masterStereo};
 
+    double outputRate_ = 48000.0;
     float smoothing_ = 1.0f;
     float masterGainNow_ = 1.0f;
     float cueGainNow_ = 1.0f;

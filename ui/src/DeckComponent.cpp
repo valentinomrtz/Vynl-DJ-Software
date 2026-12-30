@@ -18,7 +18,7 @@ juce::String formatTime(double seconds) {
 DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, int deck)
     : engine_(engine), loader_(loader), cues_(cues), deck_(deck), mirrored_(deck % 2 == 1),
       detail_(WaveformView::Mode::detail, deck), overview_(WaveformView::Mode::overview, deck),
-      cue_("CUE", [] { return theme::cue; }), sync_("SYNC"),
+      cue_("CUE", [] { return theme::cue; }), sync_("SYNC"), keyLock_("KEY"),
       tempo_("Tempo " + juce::String(deck == 0 ? "A" : "B"), true,
              [index = static_cast<size_t>(deck) % 2] { return theme::decks[index].main; }, -kTempoRange, 0.0, kTempoRange) {
     setOpaque(true);
@@ -26,6 +26,12 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     play_.setTitle("Play" + letter);
     cue_.setTitle("Cue" + letter);
     sync_.setTitle("Sync" + letter);
+    keyLock_.setTitle("Bloquear tono" + letter);
+    keyLock_.setClickingTogglesState(true);
+    keyLock_.onClick = [this] {
+        engine_.setKeyLock(deck_, keyLock_.getToggleState());
+        if (onKeyLock) onKeyLock(keyLock_.getToggleState());
+    };
     play_.setIcon(Cell::Icon::play);
     play_.setFillWhenOn([] { return theme::play; });
     play_.onClick = [this] { togglePlay(); };
@@ -51,9 +57,14 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
         repaint(header_);
     };
     detail_.onSeek = overview_.onSeek = [this](double frame) { engine_.seek(deck_, frame); };
-    for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &tempo_})
+    for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &keyLock_, &tempo_})
         addAndMakeVisible(c);
     updateCells();
+}
+
+void DeckComponent::setKeyLock(bool on) {
+    keyLock_.setToggleState(on, juce::dontSendNotification);
+    engine_.setKeyLock(deck_, on);
 }
 
 double DeckComponent::bpmNow() const {
@@ -316,6 +327,8 @@ void DeckComponent::resized() {
     area.removeFromTop(1);
     auto tempo = mirrored_ ? area.removeFromLeft(48) : area.removeFromRight(48);
     mirrored_ ? area.removeFromLeft(1) : area.removeFromRight(1);
+    keyLock_.setBounds(tempo.removeFromBottom(44));
+    tempo.removeFromBottom(1);
     tempoText_ = tempo.removeFromBottom(24);
     tempo_.setBounds(tempo);
     phase_ = area.removeFromTop(14);

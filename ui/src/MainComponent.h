@@ -3,7 +3,9 @@
 #include <juce_opengl/juce_opengl.h>
 #include "Controls.h"
 #include "DeckComponent.h"
+#include "FxComponent.h"
 #include "MixerComponent.h"
+#include "Recorder.h"
 #include "SourcesComponent.h"
 #include "Theme.h"
 
@@ -15,6 +17,7 @@ public:
     explicit MainComponent(juce::PropertiesFile& settings, theme::Look& look);
     ~MainComponent() override;
 
+    void refresh(); // una vez por fotograma
     void loadFile(int deck, const juce::File& file) { decks_[deck]->load(sources_.describe(file)); }
 
     void paint(juce::Graphics& g) override;
@@ -34,10 +37,13 @@ private:
     void showAudioSettings();
     void updateRouting();
     void chooseOutputs();
-    void refresh();
     void showDevice(const juce::String& text, bool failed);
 
     void chooseProfile(int index);
+    void toggleRecording();
+    void stopRecording(const juce::String& reason = {});
+    void checkRecording();
+    void notice(const juce::String& text, bool failed);
 
     juce::PropertiesFile& settings_;
     theme::Look& look_;
@@ -47,9 +53,11 @@ private:
     juce::AudioDeviceManager devices_;
     juce::OwnedArray<DeckComponent> decks_;
 
+    FxComponent fx_;
     MixerComponent mixer_;
     Knob master_, cueGain_, cueMix_;
-    Cell split_, audio_;
+    Cell split_, audio_, record_;
+    juce::uint32 noticeUntil_ = 0;
     juce::String deviceText_, clock_;
     bool deviceFailed_ = false;
     juce::ComboBox profile_;
@@ -58,6 +66,9 @@ private:
     juce::String deviceId_; // tipo y nombre del último dispositivo abierto
     juce::Component::SafePointer<juce::DialogWindow> audioDialog_;
     std::atomic<bool> audioRunning_{false};
+    std::atomic<double> sampleRate_{48000.0};
+    Recorder recorder_;
+    juce::AudioBuffer<float> recording_{2, 8192}; // copia del máster de cada bloque
     juce::SpinLock engineLock_; // solo intentos: el audio nunca espera
     juce::Path logo_;
     juce::Rectangle<int> deviceArea_, clockArea_;

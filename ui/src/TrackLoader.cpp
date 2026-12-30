@@ -3,6 +3,7 @@
 #include <cmath>
 #include <new>
 #include <string_view>
+#include "vynl/Attacks.h"
 
 namespace {
 constexpr int kOverviewPoints = 2000;
@@ -102,6 +103,8 @@ LoadResult TrackLoader::decode(const juce::File& file) {
     info->detail = vynl::analyseWaveform(*track, kDetailFramesPerPoint);
     info->overview = vynl::analyseWaveform(
         *track, std::max(1, static_cast<int>(track->frames() / kOverviewPoints)));
+
+    track->attacks = vynl::findAttacks(*track);
 
     LoadResult result;
     result.audio = std::move(track);

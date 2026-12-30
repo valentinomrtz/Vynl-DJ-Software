@@ -123,9 +123,9 @@ dibujar. La onda se dibuja una vez por tramos y luego solo se desplaza
 
 ## Qué lleva ya la aplicación
 
-Los dos decks, el mezclador, la lista y los perfiles. La fila de FX, REC, key lock, carátulas,
-energía, «Solo ondas» y «Ampliar» siguen solo en el prototipo: no se dibuja ningún control que
-todavía no funcione. MAIN y auriculares están en la barra superior.
+Los dos decks, el mezclador, los efectos, key lock, REC, la lista con buscador y los perfiles.
+Carátulas, energía, «Solo ondas» y «Ampliar» siguen solo en el prototipo: no se dibuja ningún
+control que todavía no funcione. MAIN y auriculares están en la barra superior.
 
 ## Pendiente
 

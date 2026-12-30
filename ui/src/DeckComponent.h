@@ -22,6 +22,8 @@ public:
 
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void()> onTrackChanged;
+    std::function<void(bool)> onKeyLock;
+    void setKeyLock(bool on);
 
     void resized() override;
     void paint(juce::Graphics& g) override;
@@ -67,7 +69,7 @@ private:
     float shownPhase_ = 0.0f;
 
     WaveformView detail_, overview_;
-    Cell play_, cue_, sync_;
+    Cell play_, cue_, sync_, keyLock_;
     std::array<Cell, 5> loops_;
     std::array<Cell, 8> hotCues_;
     Fader tempo_;

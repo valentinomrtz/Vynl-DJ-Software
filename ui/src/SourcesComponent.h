@@ -3,7 +3,7 @@
 #include "Controls.h"
 #include "services/RemoteSource.h"
 #include "services/TraktorCollection.h"
-#include "vynl/Matching.h"
+#include "vynl/Search.h"
 
 // Navegador de música: biblioteca local, Spotify y SoundCloud.
 // De los servicios solo se muestran datos; lo que se carga es siempre el archivo local
@@ -22,6 +22,7 @@ public:
     std::function<Reference()> reference; // para el filtro de compatibles
 
     LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
+    void focusSearch();
     void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
     void resized() override;
@@ -31,7 +32,7 @@ public:
 private:
     struct Library {
         LocalCollection collection;
-        std::vector<std::string> searchable;
+        std::unique_ptr<vynl::SearchIndex> index;
         std::unique_ptr<vynl::LocalMatcher> matcher;
     };
     struct Row {
@@ -52,6 +53,10 @@ private:
         void listBoxItemClicked(int row, const juce::MouseEvent& e) override { clicked(row, e); }
         void returnKeyPressed(int row) override { activated(row); }
     };
+    struct Keys : juce::KeyListener {
+        std::function<bool(const juce::KeyPress&)> pressed;
+        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return pressed(key); }
+    };
     enum Source { local, spotify, soundcloud };
 
     RemoteSource& remote() { return *services_[current_ == soundcloud ? 1u : 0u]; }
@@ -63,6 +68,8 @@ private:
     void openPlaylist(int index);
     void search();
     void filterLocal();
+    void clearSearch();
+    void enterList();
     void setRows(std::vector<RemoteTrack> tracks);
     void matchRows();
     void loadRow(int row, int deck);
@@ -86,9 +93,10 @@ private:
     std::shared_ptr<std::atomic<bool>> cancelLogin_;
 
     List playlistModel_, trackModel_;
-    Cell tabs_[3], compatible_{"Compatibles"}, open_, connect_, disconnect_{"Desconectar"}, portal_, copy_{"Copiar"};
+    Keys searchKeys_; // antes que el cuadro que lo usa
+    Cell tabs_[3], fields_[3], clear_, compatible_{"Compatibles"}, open_, connect_, disconnect_{"Desconectar"}, portal_, copy_{"Copiar"};
     std::array<juce::File, 2> loaded_;
-    juce::Rectangle<int> header_;
+    juce::Rectangle<int> header_, lens_;
     juce::ListBox playlistBox_, trackBox_;
     juce::TextEditor search_, clientId_, clientSecret_;
     juce::Label status_, help_, redirect_;

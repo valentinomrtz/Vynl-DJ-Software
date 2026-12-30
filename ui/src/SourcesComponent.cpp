@@ -1,6 +1,5 @@
 #include "SourcesComponent.h"
 #include <cmath>
-#include <sstream>
 #include "Theme.h"
 #include "services/ServiceError.h"
 #include "vynl/Key.h"
@@ -14,6 +13,8 @@ juce::String duration(double seconds) {
     const int s = juce::roundToInt(seconds);
     return s > 0 ? juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2) : juce::String();
 }
+
+juce::String songs(size_t count) { return juce::String(count) + (count == 1 ? utf8(" canción") : juce::String(" canciones")); }
 
 // Las direcciones vienen del servicio: solo se abren si son páginas suyas.
 bool isServicePage(const juce::String& url) {
@@ -30,6 +31,22 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
         tabs_[i].onClick = [this, i] { select(static_cast<Source>(i)); };
         addAndMakeVisible(tabs_[i]);
     }
+
+    const char* fields[] = {"Todo", "Título", "Artista"};
+    for (int i = 0; i < 3; ++i) {
+        fields_[i].setButtonText(utf8(fields[i]));
+        fields_[i].setTitle(utf8(i == 0 ? "Buscar en título y artista" : i == 1 ? "Buscar solo en el título" : "Buscar solo en el artista"));
+        fields_[i].setToggleState(i == 0, juce::dontSendNotification);
+        fields_[i].onClick = [this, i] {
+            for (int k = 0; k < 3; ++k) fields_[k].setToggleState(k == i, juce::dontSendNotification);
+            filterLocal();
+        };
+        addChildComponent(fields_[i]);
+    }
+    clear_.setButtonText(utf8("×"));
+    clear_.setTitle(utf8("Borrar la búsqueda"));
+    clear_.onClick = [this] { clearSearch(); };
+    addChildComponent(clear_);
 
     playlistModel_.count = [this] { return static_cast<int>(playlists_.size()); };
     playlistModel_.name = [this](int row) {
@@ -77,7 +94,14 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
         editor->setJustification(juce::Justification::centredLeft);
     }
     search_.onTextChange = [this] { if (current_ == local) filterLocal(); };
-    search_.onReturnKey = [this] { if (current_ != local) search(); };
+    search_.onReturnKey = [this] { current_ == local ? enterList() : search(); };
+    search_.onEscapeKey = [this] { clearSearch(); trackBox_.grabKeyboardFocus(); };
+    searchKeys_.pressed = [this](const juce::KeyPress& key) {
+        if (key != juce::KeyPress::downKey) return false;
+        enterList();
+        return true;
+    };
+    search_.addKeyListener(&searchKeys_);
     clientId_.onReturnKey = clientSecret_.onReturnKey = [this] { connect(); };
 
     compatible_.setClickingTogglesState(true);
@@ -150,8 +174,8 @@ void SourcesComponent::loadLibrary(const juce::File& file) {
         std::vector<vynl::TrackInfo> infos;
         for (const auto& t : library->collection.tracks) {
             infos.push_back({t.title.toStdString(), t.artist.toStdString(), t.seconds});
-            library->searchable.push_back(vynl::simplify(infos.back().title + ' ' + infos.back().artist));
         }
+        library->index = std::make_unique<vynl::SearchIndex>(infos);
         library->matcher = std::make_unique<vynl::LocalMatcher>(infos);
         juce::MessageManager::callAsync([safe, library, error] {
             if (safe == nullptr) return;
@@ -274,10 +298,31 @@ void SourcesComponent::search() {
           });
 }
 
+void SourcesComponent::focusSearch() {
+    if (!search_.isVisible()) select(local);
+    search_.grabKeyboardFocus();
+    search_.selectAll();
+}
+
+void SourcesComponent::clearSearch() {
+    search_.setText({}, false);
+    if (current_ == local) filterLocal();
+    else updateButtons();
+}
+
+// Del cuadro de búsqueda a la primera canción; Intro la carga entonces en A.
+void SourcesComponent::enterList() {
+    if (rows_.empty()) return;
+    trackBox_.grabKeyboardFocus();
+    trackBox_.selectRow(0);
+}
+
 void SourcesComponent::filterLocal() {
     if (library_ == nullptr) return;
-    std::istringstream stream{vynl::simplify(search_.getText().toStdString())};
-    const std::vector<std::string> wanted{std::istream_iterator<std::string>{stream}, {}};
+    const auto field = fields_[1].getToggleState() ? vynl::SearchField::title
+                     : fields_[2].getToggleState() ? vynl::SearchField::artist : vynl::SearchField::any;
+    const auto typed = search_.getText().trim();
+    const auto found = library_->index->find(typed.toStdString(), field);
     rows_.clear();
     const auto& tracks = library_->collection.tracks;
     const auto near = reference && compatible_.getToggleState() ? reference() : Reference{};
@@ -285,18 +330,20 @@ void SourcesComponent::filterLocal() {
         compatible_.setToggleState(false, juce::dontSendNotification);
         return status(utf8("Carga antes un track con BPM para buscar compatibles"), true);
     }
-    for (size_t i = 0; i < tracks.size(); ++i) {
-        if (!std::all_of(wanted.begin(), wanted.end(), [&](const std::string& w) {
-                return library_->searchable[i].find(w) != std::string::npos; })) continue;
+    for (const int row : found.rows) {
+        const auto i = static_cast<size_t>(row);
         if (near.bpm > 0.0 && !(vynl::compatible(near.key, tracks[i].key) && std::abs(tracks[i].bpm / near.bpm - 1.0) <= 0.06)) continue;
         rows_.push_back({{tracks[i].title, tracks[i].artist, {}, tracks[i].seconds, true},
-                         {vynl::MatchLevel::exact, static_cast<int>(i)}});
+                         {vynl::MatchLevel::exact, row}});
     }
     trackBox_.deselectAllRows();
     trackBox_.updateContent();
     trackBox_.repaint();
-    auto text = juce::String(rows_.size()) + " canciones";
-    if (const int missing = library_->collection.missing; missing > 0 && wanted.empty() && near.bpm <= 0.0)
+    trackBox_.scrollToEnsureRowIsOnscreen(0);
+    auto text = songs(rows_.size());
+    if (rows_.empty() && typed.isNotEmpty()) text = "Nada con ese nombre";
+    else if (found.approximate) text << (rows_.size() == 1 ? " parecida" : " parecidas");
+    if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && near.bpm <= 0.0)
         text << utf8(". Otras ") << missing << utf8(" de Traktor no están en su carpeta");
     status(text);
     updateButtons();
@@ -308,7 +355,7 @@ void SourcesComponent::setRows(std::vector<RemoteTrack> tracks) {
     trackBox_.deselectAllRows();
     trackBox_.updateContent();
     trackBox_.repaint();
-    status(juce::String(rows_.size()) + " canciones");
+    status(songs(rows_.size()));
     matchRows();
 }
 
@@ -333,7 +380,7 @@ void SourcesComponent::matchRows() {
                 probable += matches[i].level == vynl::MatchLevel::probable;
             }
             safe->trackBox_.repaint();
-            safe->status(juce::String(matches.size()) + " canciones: " + juce::String(exact) + " en tu disco, "
+            safe->status(songs(matches.size()) + ": " + juce::String(exact) + " en tu disco, "
                          + juce::String(probable) + utf8(" en otra versión"));
             safe->updateButtons();
         });
@@ -445,7 +492,11 @@ void SourcesComponent::updateButtons() {
     open_.setEnabled(selected && isServicePage(rows_[static_cast<size_t>(row)].track.url));
     disconnect_.setVisible(connected);
     search_.setVisible(!form && (!remoteView || remote().canSearch()));
-    search_.setTextToShowWhenEmpty(remoteView ? "Buscar en SoundCloud" : "Buscar en tus archivos", theme::dimText);
+    search_.setTextToShowWhenEmpty(remoteView ? "Buscar en SoundCloud"
+        : utf8(fields_[1].getToggleState() ? "Buscar un título" : fields_[2].getToggleState() ? "Buscar un artista" : "Buscar título o artista"), theme::dimText);
+    search_.repaint();
+    clear_.setVisible(search_.isVisible() && !search_.isEmpty());
+    for (auto& f : fields_) f.setVisible(!remoteView);
     for (auto* c : std::initializer_list<juce::Component*>{&help_, &redirect_, &copy_, &clientId_, &connect_, &portal_})
         c->setVisible(form);
     clientSecret_.setVisible(form && remote().session().config().needsSecret);
@@ -468,6 +519,12 @@ void SourcesComponent::lookAndFeelChanged() {
 
 void SourcesComponent::paint(juce::Graphics& g) {
     g.fillAll(theme::panel);
+    if (search_.isVisible()) {
+        const auto c = lens_.toFloat().getCentre();
+        g.setColour(theme::dimText);
+        g.drawEllipse(c.x - 7.0f, c.y - 7.0f, 10.0f, 10.0f, 1.8f);
+        g.drawLine(c.x + 1.8f, c.y + 1.8f, c.x + 7.0f, c.y + 7.0f, 2.2f);
+    }
     if (!trackBox_.isVisible()) return;
     g.setColour(theme::background);
     g.fillRect(header_);
@@ -497,7 +554,17 @@ void SourcesComponent::resized() {
         button->setBounds(top.removeFromRight(button == &open_ ? 150 : 110));
         top.removeFromRight(1);
     }
-    if (search_.isVisible()) search_.setBounds(top.removeFromRight(std::min(300, top.getWidth() / 2)).reduced(4));
+    if (search_.isVisible()) {
+        lens_ = top.removeFromLeft(34);
+        const int filters = fields_[0].isVisible() ? 3 * 65 : 0;
+        search_.setBounds(top.removeFromLeft(juce::jlimit(150, 340, top.getWidth() - filters - 230)).reduced(0, 4));
+        clear_.setBounds(top.removeFromLeft(38).reduced(1, 4));
+        for (auto& f : fields_)
+            if (f.isVisible()) {
+                f.setBounds(top.removeFromLeft(64));
+                top.removeFromLeft(1);
+            }
+    }
     status_.setBounds(top.reduced(8, 0));
     area.removeFromTop(1);
 

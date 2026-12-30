@@ -1,6 +1,7 @@
 #include "vynl/Engine.h"
 #include "ChannelStrip.h"
 #include "Deck.h"
+#include "FxRack.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -37,6 +38,13 @@ struct Engine::Channel {
     double tempoNow = 1.0;
     float volumeNow = 1.0f;
     float pflNow = 0.0f;
+    bool lockNow = false;
+    FxRack fx;
+    bool fxBusy = false;
+    double freeBeat = 0.0;                // tiempo musical cuando no hay rejilla o está parado
+    double beatsPerSample = 1.0 / 24000.0; // 120 BPM hasta saber otra cosa
+    std::array<std::atomic<bool>, kFxUnits> fxAssign{};
+    std::atomic<bool> keyLock{false};
     StripSettings settings;
     std::array<const Track*, kMaxTracksAlive> pending{};
     int pendingCount = 0;
@@ -59,9 +67,21 @@ struct Engine::Channel {
     std::atomic<double> loopStart{0.0};
     std::atomic<double> loopEnd{0.0};
     std::atomic<float> peak{0.0f};
+
+    fx::Clock advanceClock(double outputRate) noexcept {
+        if (deck.track() != nullptr && framesPerBeat > 0.0 && deck.playing()) {
+            beatsPerSample = tempoNow * deck.track()->sampleRate / (outputRate * framesPerBeat);
+            freeBeat = (deck.position() - firstBeat) / framesPerBeat;
+        } else {
+            freeBeat += beatsPerSample;
+        }
+        return {freeBeat, beatsPerSample, static_cast<float>(outputRate)};
+    }
 };
 
 Engine::Engine(int deckCount) {
+    for (auto& unit : fx_)
+        for (auto& amount : unit.amount) amount.store(0.5f, std::memory_order_relaxed);
     if (deckCount < 1) throw std::invalid_argument("El motor necesita al menos un deck");
     for (int i = 0; i < deckCount; ++i) channels_.push_back(std::make_unique<Channel>());
     owned_.reserve(kMaxTracksAlive);
@@ -73,10 +93,13 @@ Engine::~Engine() = default;
 void Engine::prepare(double sampleRate) {
     if (!(sampleRate > 0.0) || !std::isfinite(sampleRate))
         throw std::invalid_argument("Frecuencia de muestreo no válida");
+    outputRate_ = sampleRate;
     smoothing_ = static_cast<float>(1.0 - std::exp(-1.0 / (kSmoothingSeconds * sampleRate)));
     for (auto& channel : channels_) {
         channel->deck.prepare(sampleRate);
         channel->strip.prepare(sampleRate);
+        channel->fx.prepare(sampleRate);
+        channel->beatsPerSample = 2.0 / sampleRate;
     }
 }
 
@@ -140,6 +163,28 @@ void Engine::setFilter(int deck, float position) {
     if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->filter, position, -1.0f, 1.0f);
 }
 void Engine::setCrossfader(float position) { storeClamped(crossfader_, position, 0.0f, 1.0f); }
+void Engine::setKeyLock(int deck, bool on) {
+    if (validDeck(deck)) channels_[static_cast<std::size_t>(deck)]->keyLock.store(on, std::memory_order_relaxed);
+}
+void Engine::setFxType(int unit, int slot, FxType type) {
+    if (validSlot(unit, slot) && type >= FxType{} && type < FxType::count)
+        fx_[static_cast<std::size_t>(unit)].type[static_cast<std::size_t>(slot)].store(type, std::memory_order_relaxed);
+}
+void Engine::setFxOn(int unit, int slot, bool on) {
+    if (validSlot(unit, slot))
+        fx_[static_cast<std::size_t>(unit)].on[static_cast<std::size_t>(slot)].store(on, std::memory_order_relaxed);
+}
+void Engine::setFxAmount(int unit, int slot, float amount) {
+    if (validSlot(unit, slot))
+        storeClamped(fx_[static_cast<std::size_t>(unit)].amount[static_cast<std::size_t>(slot)], amount, 0.0f, 1.0f);
+}
+void Engine::setFxMix(int unit, float mix) {
+    if (validSlot(unit, 0)) storeClamped(fx_[static_cast<std::size_t>(unit)].mix, mix, 0.0f, 1.0f);
+}
+void Engine::setFxAssign(int unit, int deck, bool on) {
+    if (validSlot(unit, 0) && validDeck(deck))
+        channels_[static_cast<std::size_t>(deck)]->fxAssign[static_cast<std::size_t>(unit)].store(on, std::memory_order_relaxed);
+}
 void Engine::setMasterGain(float level) { storeClamped(masterGain_, level, 0.0f, 1.0f); }
 void Engine::setCueGain(float level) { storeClamped(cueGain_, level, 0.0f, 1.0f); }
 void Engine::setCueMix(float mix) { storeClamped(cueMix_, mix, 0.0f, 1.0f); }
@@ -226,7 +271,7 @@ void Engine::retireUnused(Channel& channel) noexcept {
     channel.pendingCount = kept;
 }
 
-void Engine::process(float* const* outputs, int channelCount, int frames) noexcept {
+void Engine::process(float* const* outputs, int channelCount, int frames, float* const* recording) noexcept {
     Command command;
     while (commands_.pop(command)) apply(command);
 
@@ -239,6 +284,18 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
         c.settings.trim = c.trim.load(std::memory_order_relaxed);
         for (std::size_t b = 0; b < 3; ++b) c.settings.eq[b] = c.eq[b].load(std::memory_order_relaxed);
         c.settings.filter = c.filter.load(std::memory_order_relaxed);
+        for (std::size_t u = 0; u < kFxUnits; ++u) {
+            const bool assigned = c.fxAssign[u].load(std::memory_order_relaxed);
+            FxUnitSettings unit;
+            unit.mix = fx_[u].mix.load(std::memory_order_relaxed);
+            for (std::size_t s = 0; s < kFxSlots; ++s)
+                unit.slots[s] = {fx_[u].type[s].load(std::memory_order_relaxed),
+                                 assigned && fx_[u].on[s].load(std::memory_order_relaxed),
+                                 fx_[u].amount[s].load(std::memory_order_relaxed)};
+            c.fx.configure(static_cast<int>(u), unit);
+        }
+        c.fxBusy = !c.fx.idle();
+        c.lockNow = c.keyLock.load(std::memory_order_relaxed);
     }
     const bool split = channelCount == 2
         && twoChannelMode_.load(std::memory_order_relaxed) == TwoChannelMode::splitCue;
@@ -258,13 +315,15 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
             approach(c.volumeNow, c.volume.load(std::memory_order_relaxed), smoothing_);
             approach(c.pflNow, c.pfl.load(std::memory_order_relaxed) ? 1.0f : 0.0f, smoothing_);
 
-            const auto s = c.strip.process(c.deck.next(c.tempoNow), c.settings);
+            const auto s = c.strip.process(c.deck.next(c.tempoNow, c.lockNow), c.settings);
             const float left = s.left * c.volumeNow;
             const float right = s.right * c.volumeNow;
             const float side = index == 0 ? 1.0f - crossfaderNow_ : index == 1 ? crossfaderNow_ : 1.0f;
             const float fade = std::min(1.0f, 2.0f * side);
-            master.left += left * fade;
-            master.right += right * fade;
+            StereoSample sent{left * fade, right * fade};
+            if (c.fxBusy) sent = c.fx.process(sent, c.advanceClock(outputRate_));
+            master.left += sent.left;
+            master.right += sent.right;
             cue.left += s.left * c.pflNow; // antes del fader
             cue.right += s.right * c.pflNow;
 
@@ -285,6 +344,10 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
         const float masterLeft = limit(master.left * masterGainNow_);
         const float masterRight = limit(master.right * masterGainNow_);
 
+        if (recording != nullptr) {
+            recording[0][i] = masterLeft;
+            recording[1][i] = masterRight;
+        }
         if (split) {
             write(0, i, 0.5f * (masterLeft + masterRight));
             write(1, i, 0.5f * (phonesLeft + phonesRight));

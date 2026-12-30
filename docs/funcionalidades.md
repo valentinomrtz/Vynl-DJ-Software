@@ -241,6 +241,9 @@ El detalle efecto a efecto está en el §3.
 
 ## 3. Efectos de Traktor Pro 4, uno a uno
 
+> **Hecho el 30-12-2026:** los 32 FX de deck y los 11 Macro FX, por decisión de Valentino, aunque
+> abajo algunos figuren como descartados. Ver [efectos.md](efectos.md).
+
 Fuente: capítulo 16 del manual oficial, contrastado con los nombres y mandos de los archivos de texto de la instalación local.
 Todos tienen además **dry/wet**. En las variantes LFO de los filtros el mando es **D/RNG**, que combina mezcla y recorrido.
 

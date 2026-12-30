@@ -10,17 +10,11 @@ constexpr double kFadeSeconds = 0.004;
 constexpr double kCueTolerance = 1.0;
 // Un bucle más corto que el fundido de cada vuelta sonaría a zumbido.
 constexpr double kMinLoopSeconds = 0.01;
-
-float hermite(float a, float b, float c, float d, float t) noexcept {
-    const float c1 = 0.5f * (c - a);
-    const float c2 = a - 2.5f * b + 2.0f * c - 0.5f * d;
-    const float c3 = 0.5f * (d - a) + 1.5f * (b - c);
-    return ((c3 * t + c2) * t + c1) * t + b;
-}
 } // namespace
 
 void Deck::prepare(double outputRate) noexcept {
     outputRate_ = outputRate;
+    keyLock_.prepare(outputRate);
     fadeStep_ = static_cast<float>(1.0 / (kFadeSeconds * outputRate));
 }
 
@@ -32,7 +26,8 @@ double Deck::clampFrame(double frame) const noexcept {
 void Deck::load(const Track* track) noexcept {
     releaseToTail();
     track_ = track;
-    main_ = Voice{track, 0.0, 0.0f};
+    main_ = Voice{track, 0.0, 0.0f, false};
+    keyLock_.reset(0.0);
     cuePoint_ = 0.0;
     looping_ = false;
     playing_ = false;
@@ -57,6 +52,7 @@ void Deck::play() noexcept {
     if (track_ == nullptr || atEnd()) return;
     // Pulsar play con el cue mantenido deja el track sonando al soltarlo.
     cueHeld_ = false;
+    if (!playing_) keyLock_.reset(main_.position);
     playing_ = true;
 }
 
@@ -101,6 +97,7 @@ void Deck::seek(double frame) noexcept {
 void Deck::jump(double frame) noexcept {
     releaseToTail();
     main_.position = frame;
+    keyLock_.reset(frame);
     if (frame < loopStart_ || frame >= loopEnd_) looping_ = false; // saltar fuera del bucle lo quita
 }
 
@@ -109,6 +106,10 @@ void Deck::releaseToTail() noexcept {
         auto quietest = std::min_element(tails_.begin(), tails_.end(),
             [](const Voice& a, const Voice& b) { return a.gain < b.gain; });
         *quietest = main_;
+        if (locked_) {
+            quietest->position = keyLock_.audiblePosition();
+            quietest->originalPitch = true;
+        }
     }
     main_.gain = 0.0f;
 }
@@ -125,39 +126,46 @@ void Deck::dropTails(const Track* track) noexcept {
         if (tail.track == track) tail = Voice{};
 }
 
-StereoSample Deck::read(const Voice& voice) noexcept {
-    const auto frames = voice.track->frames();
-    const auto index = static_cast<std::int64_t>(std::floor(voice.position));
-    const auto t = static_cast<float>(voice.position - static_cast<double>(index));
-    const auto at = [frames](const std::vector<float>& data, std::int64_t i) noexcept {
-        return i >= 0 && i < frames ? data[static_cast<std::size_t>(i)] : 0.0f;
-    };
-    const auto channel = [&](const std::vector<float>& data) noexcept {
-        return hermite(at(data, index - 1), at(data, index), at(data, index + 1),
-                       at(data, index + 2), t);
-    };
-    // Fundido en los últimos milisegundos: el archivo puede acabar sin silencio.
-    const double fadeFrames = kFadeSeconds * voice.track->sampleRate;
-    const auto fade = static_cast<float>(
-        std::clamp((static_cast<double>(frames) - voice.position) / fadeFrames, 0.0, 1.0));
-    return {channel(voice.track->left) * fade, channel(voice.track->right) * fade};
+// Fundido en los últimos milisegundos: el archivo puede acabar sin silencio.
+float Deck::endFade(const Track& track, double position) noexcept {
+    const double left = static_cast<double>(track.frames()) - position;
+    return static_cast<float>(std::clamp(left / (kFadeSeconds * track.sampleRate), 0.0, 1.0));
 }
 
-StereoSample Deck::next(double tempo) noexcept {
+StereoSample Deck::read(const Voice& voice) noexcept {
+    const auto s = readTrack(*voice.track, voice.position);
+    const float fade = endFade(*voice.track, voice.position);
+    return {s.left * fade, s.right * fade};
+}
+
+StereoSample Deck::next(double tempo, bool keyLock) noexcept {
     StereoSample out;
+    // Con el tempo original no hay nada que corregir.
+    if (const bool lock = keyLock && std::abs(tempo - 1.0) > 1.0e-5; lock != locked_) {
+        if (playing_) releaseToTail(); // funde lo que sonaba con lo nuevo
+        locked_ = lock;
+        keyLock_.reset(main_.position);
+    }
 
     for (auto& tail : tails_) {
         if (tail.gain <= 0.0f) continue;
         const auto s = read(tail);
         out.left += s.left * tail.gain;
         out.right += s.right * tail.gain;
-        tail.position += tempo * tail.track->sampleRate / outputRate_;
+        tail.position += (tail.originalPitch ? 1.0 : tempo) * tail.track->sampleRate / outputRate_;
         tail.gain = std::max(0.0f, tail.gain - fadeStep_);
     }
 
     if (playing_) {
         main_.gain = std::min(1.0f, main_.gain + fadeStep_);
-        const auto s = read(main_);
+        auto s = StereoSample{};
+        if (locked_) {
+            s = keyLock_.next(*track_, main_.position, tempo);
+            const float fade = endFade(*track_, main_.position);
+            s = {s.left * fade, s.right * fade};
+        } else {
+            s = read(main_);
+        }
         out.left += s.left * main_.gain;
         out.right += s.right * main_.gain;
         main_.position += tempo * track_->sampleRate / outputRate_;

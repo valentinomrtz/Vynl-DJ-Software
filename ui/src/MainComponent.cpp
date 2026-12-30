@@ -4,7 +4,8 @@
 
 namespace {
 constexpr int kDecks = 2;
-constexpr int kTopBar = 58;
+constexpr int kTopBar = 58, kFxBar = 56;
+constexpr juce::int64 kMinFreeSpace = 500'000'000; // al grabar
 constexpr auto kDeviceKey = "audioDevice";
 constexpr auto kProfileKey = "colourProfile";
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
@@ -12,11 +13,11 @@ juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     : settings_(settings), look_(look), engine_(kDecks),
-      cues_(settings.getFile().getSiblingFile("hotcues.json")), mixer_(engine_),
+      cues_(settings.getFile().getSiblingFile("hotcues.json")), fx_(engine_, settings), mixer_(engine_),
       master_("MAIN", utf8("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
       cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
       cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
-      split_("DIVIDIR"), audio_("Audio"),
+      split_("DIVIDIR"), audio_("Audio"), record_("REC", [] { return theme::error; }),
       sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
                traktor::findCollection()) {
     const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
@@ -33,6 +34,9 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
         auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, i));
         deck->onFileDropped = [this, i](const juce::File& file) { loadFile(i, file); };
         deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
+        const auto key = "keyLock" + juce::String(i);
+        deck->setKeyLock(settings_.getBoolValue(key));
+        deck->onKeyLock = [this, key](bool on) { settings_.setValue(key, on); };
         addAndMakeVisible(deck);
     }
     decks_[0]->setOther(*decks_[1]);
@@ -56,7 +60,10 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     split_.setTitle(utf8("Dividir: máster a la izquierda y cue a la derecha"));
     split_.onClick = [this] { updateRouting(); };
     audio_.onClick = [this] { showAudioSettings(); };
-    for (auto* c : std::initializer_list<juce::Component*>{&mixer_, &master_, &cueGain_, &cueMix_, &split_, &audio_, &profile_, &sources_})
+    record_.setTitle("Grabar");
+    record_.setFillWhenOn([] { return theme::error; });
+    record_.onClick = [this] { toggleRecording(); };
+    for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &master_, &cueGain_, &cueMix_, &split_, &audio_, &profile_, &sources_})
         addAndMakeVisible(c);
 
     logo_ = juce::Drawable::parseSVGPath(
@@ -67,13 +74,14 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     setSize(1280, 800);
     if (settings_.getBoolValue("gpu", true)) gpu_.attachTo(*this);
 
+    vblank_ = juce::VBlankAttachment(this, [this] { refresh(); });
+    if (!settings_.getBoolValue("openAudio", true)) return; // para las pruebas
     showDevice("Abriendo la salida de audio...", false);
     updateRouting();
     // Abrir la salida puede tardar segundos (JUCE sondea los formatos): primero se ve la ventana.
     juce::Timer::callAfterDelay(100, [safe = SafePointer(this)] {
         if (safe != nullptr) safe->openAudio();
     });
-    vblank_ = juce::VBlankAttachment(this, [this] { refresh(); });
 }
 
 void MainComponent::chooseProfile(int index) {
@@ -122,7 +130,10 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const*, int, f
     const juce::ScopedNoDenormals noDenormals;
     const juce::SpinLock::ScopedTryLockType lock(engineLock_);
     if (lock.isLocked()) {
-        engine_.process(outputs, outputCount, frames);
+        const bool record = recorder_.active() && frames <= recording_.getNumSamples()
+                         && recorder_.sampleRate() == sampleRate_;
+        engine_.process(outputs, outputCount, frames, record ? recording_.getArrayOfWritePointers() : nullptr);
+        if (record) recorder_.write(recording_.getArrayOfReadPointers(), frames);
         return;
     }
     for (int c = 0; c < outputCount; ++c)
@@ -131,7 +142,9 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const*, int, f
 
 void MainComponent::audioDeviceAboutToStart(juce::AudioIODevice* device) {
     const juce::SpinLock::ScopedLockType lock(engineLock_); // el audio aún no ha empezado
-    engine_.prepare(device->getCurrentSampleRate());
+    sampleRate_ = device->getCurrentSampleRate();
+    engine_.prepare(sampleRate_);
+    recording_.setSize(2, std::max(8192, 2 * device->getCurrentBufferSizeSamples()));
     audioRunning_ = true;
 }
 
@@ -180,7 +193,46 @@ void MainComponent::updateRouting() {
                                                       : vynl::TwoChannelMode::masterStereo);
 }
 
+void MainComponent::notice(const juce::String& text, bool failed) {
+    noticeUntil_ = 0;
+    showDevice(text, failed);
+    noticeUntil_ = juce::Time::getMillisecondCounter() + 8000;
+}
+
+void MainComponent::toggleRecording() {
+    if (recorder_.active()) return stopRecording();
+    if (!audioRunning_) return notice("Sin salida de audio no hay nada que grabar", true);
+    const auto chosen = settings_.getValue("recordings");
+    const auto folder = juce::File::isAbsolutePath(chosen) ? juce::File(chosen)
+        : juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("VYNL");
+    if (const auto error = recorder_.start(folder, sampleRate_); error.isNotEmpty()) return notice(error, true);
+    record_.setToggleState(true, juce::dontSendNotification);
+    checkRecording();
+}
+
+void MainComponent::stopRecording(const juce::String& reason) {
+    recorder_.stop();
+    record_.setToggleState(false, juce::dontSendNotification);
+    record_.setButtonText("REC");
+    const bool lost = recorder_.lostAudio();
+    notice((reason.isNotEmpty() ? reason + "\n" : lost ? utf8("Guardado, pero el disco iba lento y faltan trozos\n") : juce::String("Guardado en\n"))
+               + recorder_.file().getFullPathName(), reason.isNotEmpty() || lost);
+}
+
+void MainComponent::checkRecording() {
+    if (!recorder_.active()) return;
+    if (audioRunning_ && recorder_.sampleRate() != sampleRate_) return stopRecording(utf8("La salida de audio ha cambiado: grabación terminada"));
+    if (recorder_.file().getBytesFreeOnVolume() < kMinFreeSpace) return stopRecording(utf8("Queda poco disco: grabación terminada"));
+    const int s = static_cast<int>(recorder_.seconds());
+    record_.setButtonText((s >= 3600 ? juce::String(s / 3600) + ":" + juce::String(s / 60 % 60).paddedLeft('0', 2) : juce::String(s / 60))
+                          + ":" + juce::String(s % 60).paddedLeft('0', 2));
+}
+
 void MainComponent::showDevice(const juce::String& text, bool failed) {
+    if (noticeUntil_ != 0) { // un aviso se deja leer
+        if (juce::Time::getMillisecondCounter() < noticeUntil_) return;
+        noticeUntil_ = 0;
+    }
     if (text == deviceText_ && failed == deviceFailed_) return;
     deviceText_ = text;
     deviceFailed_ = failed;
@@ -189,6 +241,7 @@ void MainComponent::showDevice(const juce::String& text, bool failed) {
 
 void MainComponent::timerCallback() {
     engine_.collect();
+    checkRecording();
     if (const auto now = juce::Time::getCurrentTime().toString(false, true, false, true); now != clock_) {
         clock_ = now;
         repaint(clockArea_);
@@ -222,6 +275,10 @@ void MainComponent::showAudioSettings() {
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key) {
+    if (key == juce::KeyPress('f', juce::ModifierKeys::ctrlModifier, 0)) {
+        sources_.focusSearch();
+        return true;
+    }
     if (key != juce::KeyPress::spaceKey) return false;
     decks_.getFirst()->togglePlay();
     return true;
@@ -254,6 +311,7 @@ void MainComponent::resized() {
     };
     cell(audio_, 72);
     cell(profile_, 140);
+    cell(record_, 72);
     clockArea_ = top.removeFromRight(64);
     if (split_.isVisible()) cell(split_, 76);
     top.removeFromRight(6);
@@ -262,6 +320,8 @@ void MainComponent::resized() {
     deviceArea_ = top.reduced(4, 6);
     area.removeFromTop(1);
 
+    fx_.setBounds(area.removeFromTop(kFxBar));
+    area.removeFromTop(1);
     auto decks = area.removeFromTop(juce::jlimit(330, 470, area.getHeight() * 54 / 100));
     area.removeFromTop(1);
     sources_.setBounds(area);

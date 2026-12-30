@@ -9,6 +9,7 @@ using ColourSource = std::function<juce::Colour()>;
 class Knob : public juce::Slider {
 public:
     Knob(const juce::String& label, const juce::String& accessibleName, ColourSource colour, double low, double reset, double high);
+    void setLabel(const juce::String& label) { label_ = label; repaint(); }
     void paint(juce::Graphics& g) override;
 
 private:
