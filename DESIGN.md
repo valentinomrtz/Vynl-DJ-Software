@@ -1,124 +1,109 @@
 # DESIGN.md · Sistema visual de VYNL
 
 Fuente de verdad visual. Desarrolla [diseno-app-dj.md](diseno-app-dj.md); si algo choca, manda
-este archivo. Prototipo: [docs/diseno/prototipo.html](docs/diseno/prototipo.html).
+este archivo. [Prototipo](docs/diseno/prototipo.html) · [Capturas](docs/diseno/capturas/)
 
-Estado: **propuesta, pendiente de que Valentino la valide.**
+Estado: **segunda propuesta, pendiente de validar.** La primera («cabina neón» con tarjetas
+redondeadas) se descartó: parecía una plantilla y no un instrumento.
 
-## Dirección
+## Dirección: ácido industrial
 
-**Cabina neón** como sistema, con acentos ácido-industriales (logo cromado, etiquetas
-serigrafiadas) y cristal líquido fuera de la pantalla de mezcla.
+Dirección B de la guía, con la estructura y la densidad de Traktor como referencia. Se toma cómo
+organiza la información, no sus gráficos.
 
-1. **Se lee de un vistazo y a oscuras.** Primero la forma de onda; después BPM y tiempo.
-2. **El neón significa algo.** Solo brilla lo que está activo.
-3. **El color nunca informa solo.** Siempre va con letra, icono o texto.
-4. **Todo se puede tocar.** Nada depende de pasar el ratón por encima.
+1. **Es un chasis, no una web.** Módulos pegados y separados por juntas negras de 1 px.
+2. **Negro neutro.** El color solo aparece en lo que está activo o identifica un deck.
+3. **Densidad con zonas táctiles.** Al no haber huecos, cada celda aprovecha todo su espacio.
+4. **El color nunca informa solo.** Siempre lleva letra, número, icono o texto.
+
+### De la guía a la pantalla
+
+| Referencia | Dónde está |
+|---|---|
+| Microindustrial | Escalas de faders y knobs, rótulos condensados, juntas del chasis |
+| Acid | Amarillo ácido del deck B |
+| Swiss design | Una sola familia tipográfica; biblioteca en tabla |
+| 1-bit dither | Portadas por defecto, con dos tintas por disco |
+| Thermal scan | Vúmetros y franja de energía bajo la vista general y en la lista |
+| Portadas en espiral | Una de las formas de portada |
+
+### Prohibido
+
+Esquinas redondeadas en módulos y botones, sombras, brillos, degradados decorativos, fondos azul
+marino, tarjetas sueltas, texto pequeño en mayúsculas con mucho espaciado, y emojis.
 
 ## Color
 
 | Token | Valor | Uso |
 |---|---|---|
-| `bg` | `#05070d` | Fondo |
-| `panel` | `#0b0f1a` | Superficies |
-| `panel-2` | `#111827` | Controles |
-| `borde` | `#1e293b` | Separadores decorativos |
-| `borde-control` | `#5b7090` | Contorno de lo que se puede tocar |
-| `texto` | `#e5edf7` | Texto principal |
-| `texto-suave` | `#8ea3bf` | Texto secundario |
-| `deck-a` | `#007fff` | Deck A |
-| `deck-b` | `#ff2e88` | Deck B |
-| `deck-c` | `#22d3ee` | Deck C |
-| `deck-d` | `#a3e635` | Deck D |
-| `ok` | `#34d399` | Play, sync |
-| `aviso` | `#fbbf24` | Loop, cambio de tono |
-| `cue` | `#f59e0b` | Cue |
-| `peligro` | `#f87171` | Saturación, fin del track |
+| Junta | `#000000` | Separaciones y ranuras |
+| Chasis | `#141414` | Superficie base |
+| Celda | `#1b1b1b` | Botones |
+| Celda alta | `#262626` | Estado intermedio |
+| Texto | `#e9e9e6` | Principal; como relleno, opción seleccionada |
+| Texto 2 | `#9b9b97` | Secundario |
+| Texto 3 | `#6d6d6a` | Solo posiciones vacías |
+| Deck A | `#1f8fff`, graves `#0057b8` | Azul eléctrico, aclarado para leerse como texto |
+| Deck B | `#d4f500`, graves `#768a00` | Amarillo ácido |
+| Play | `#22c55e` | Solo play |
+| Cue | `#ff7a1a` | Cue y desfase |
+| Alarma | `#ff3b30` | REC, saturación, final |
+| Térmica | `#181826 → #4a165c → #c4203c → #ff7a1a → #ffe046 → #fffff0` | Nivel y energía |
 
-Reglas que salen de medir el contraste:
-
-- **Texto `bg` (casi negro) sobre rellenos de color.** El blanco se queda en 3,8:1 sobre el
-  azul y 3,5:1 sobre el magenta; el negro da 5,3:1 y 5,8:1.
-- **`borde` no sirve para controles** (1,4:1). Para eso está `borde-control`, que pasa de 3:1.
-- **`cue` y `aviso` casi no se distinguen** (1,3:1), igual que `deck-b` y `peligro`. Por eso
-  cue, loop y fin de track llevan siempre icono o texto.
+- Sobre rellenos de color, el texto es negro.
+- La guía pedía magenta para el deck B. Azul con magenta es la combinación más vista en
+  plantillas de este estilo; el amarillo se separa mejor del azul. La alternativa está en la
+  captura 6 y en `prototipo.html?b=magenta`.
 
 ## Tipografía
 
-| Uso | Fuente | Tamaño |
-|---|---|---|
-| BPM | Monoespaciada, cifras tabulares | 30 px |
-| Tiempo, tono, valores | Monoespaciada, cifras tabulares | 13-18 px |
-| Título del track | Sans, 650 | 17 px |
-| Interfaz | Sans, 500-600 | 13-15 px |
-| Etiqueta serigrafiada | Monoespaciada, mayúsculas | 11 px mínimo |
+**Archivo** (variable, SIL OFL 1.1), con cifras tabulares. La jerarquía sale del peso y del ancho:
 
-Inter y JetBrains Mono, incluidas en la aplicación. El prototipo usa las del sistema si no están.
-
-## Forma y espacio
-
-- Escala de espacio: 4, 8, 12, 16, 24.
-- Radio: 14 en paneles, 10 en controles.
-- Zona táctil: **44 × 44 px como mínimo**; play y cue, más de 60. Separación mínima, 6 px.
-- Rejilla de plano técnico solo en las formas de onda, donde marca los beats.
+| Uso | Tamaño | Peso | Ancho |
+|---|---|---|---|
+| BPM | 22 px, decimales al 62 % | 600 | 100 % |
+| Título del track | 16 px | 650 | 96 % |
+| Interfaz y tabla | 13-14 px | 500-600 | 92 % |
+| Rótulo de control | 10,5-11 px | 600 | 80 % |
+| Letra del deck | 32 px | 700 | 118 % |
 
 ## Pantalla principal
 
-- Decks en espejo: tempo en el borde exterior. Letra A/B siempre visible.
-- Forma de onda grande arriba y vista general debajo, con los hot cues marcados.
+`barra · FX y reloj máster · deck A | mezclador | deck B · árbol y tabla`
+
+- Decks en espejo, con el tempo pegado al mezclador.
+- Forma de onda por bandas: graves oscuros, medios en el color del deck, agudos casi blancos.
+- La vista general es más apagada que la onda, para no competir con ella.
 - En táctil, **la forma de onda es el jog**: arrastrar mueve, pellizcar amplía.
-- Zona inferior con pestañas **Biblioteca, FX y Stems**. La guía las apilaba, pero en
-  1280 × 800 dejaban menos de dos filas de biblioteca.
+- Local, SoundCloud y Spotify son secciones separadas: las condiciones de Spotify prohíben
+  combinar su contenido con el de otros servicios
+  ([fuentes-streaming.md](docs/fuentes-streaming.md)).
 
 | Pantalla | Comportamiento |
 |---|---|
 | ≥ 1280 × 800 | Todo visible |
-| Baja (< 720 px de alto) | El mezclador pasa a ser otra pestaña inferior |
-| Biblioteca ampliada | El botón Ampliar oculta el mezclador y deja más filas |
-| Vertical o < 760 px | Un deck cada vez, navegación abajo |
-| Con controladora | Modo visual: formas de onda gigantes apiladas, sin controles duplicados |
+| < 720 px de alto | Se oculta la fila de FX; faltará darle otro acceso |
+| < 1180 px de ancho | Se ocultan IN/OUT, energía, género y nombres de hot cue |
+| Solo ondas | Para usar con la controladora |
+| Biblioteca ampliada | Decks reducidos a su cabecera |
+| < 760 px de ancho | Una vista cada vez, navegación abajo |
 
-## Componentes
-
-| Componente | Reposo | Activo |
-|---|---|---|
-| Play | Contorno verde, icono | Relleno verde, icono de pausa, brillo |
-| Cue | Contorno ámbar, texto CUE | Relleno ámbar |
-| Hot cue | Contorno y número | Relleno de su color, número y nombre |
-| Loop | Número | Relleno `aviso`, pulso con el beat y zona marcada en la onda |
-| Sync, Key lock | Contorno | Relleno y texto |
-| Knob | Arco desde su marca central | Doble toque lo reinicia |
-| VU | Gradiente térmico por tramos | Pico retenido; CLIP en rojo y con texto |
-| Biblioteca | Fila de 48 px o más | Botones A y B por fila |
-
-- **Protección:** no se carga sobre un deck que suena; el aviso explica qué hacer.
-- **Fin de track:** los últimos 30 s, texto FIN y borde rojo que late una vez por segundo.
-
-### Fuentes de música
-
-La guía pide mezclar los resultados de Local, Spotify y SoundCloud. **Se muestran en pestañas
-separadas:** las condiciones de Spotify prohíben integrar su contenido con el de otros
-servicios ([fuentes-streaming.md](docs/fuentes-streaming.md)). Sus canciones no ofrecen «cargar
-en deck», sino buscar el archivo local equivalente.
+Zona táctil: 44 px como objetivo. Excepciones: los loops miden 42 px a 1024 px de ancho, y las
+pistas de los faders son más estrechas (40 px, o 27 px a 1024), aunque el recorrido es largo.
 
 ## Movimiento
 
-- 120-200 ms en botones y paneles. Continuo solo en forma de onda, VU y pulso del beat.
-- Se respeta la preferencia del sistema y hay un ajuste «Sin animaciones»: quita pulsos,
-  latidos y transiciones, pero la onda sigue moviéndose porque es información.
+Continuo solo en onda, fase y vúmetros. El aviso FINAL parpadea una vez por segundo y respeta la
+preferencia de «reducir movimiento». Nada más se anima.
 
 ## Rendimiento
 
-La forma de onda ya cuesta un 24-26 % de un núcleo dibujada por software
-([rendimiento.md](docs/rendimiento.md)). Por eso:
-
-- Sin desenfoque en tiempo real en la pantalla de mezcla.
-- El brillo de la onda es una segunda pasada más ancha y tenue, no un desenfoque.
-- El brillo de los botones se dibuja una vez y se reutiliza.
-- Formas de onda y VU por GPU; el resto se redibuja solo cuando cambia.
+Sin desenfoques, sombras ni transparencias grandes: todo son rectángulos planos, lo más barato de
+dibujar. Aun así, onda y vúmetros deben ir por GPU: la versión actual por software gasta un
+24-26 % de un núcleo ([rendimiento.md](docs/rendimiento.md)).
 
 ## Pendiente
 
-- Logo: falta el monograma VML original. El trazo del prototipo es provisional.
-- Moodboard: no se han podido usar las publicaciones de Instagram como imagen; se ha trabajado
-  con las descripciones de la guía.
+- Logo: el actual es un rótulo provisional con surcos. Falta el monograma VML original.
+- No se han visto las publicaciones de Instagram: el acceso automático no estaba permitido. Se ha
+  trabajado con las descripciones de la guía; con capturas suyas se podría afinar más.
