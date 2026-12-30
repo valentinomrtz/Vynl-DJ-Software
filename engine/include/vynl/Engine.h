@@ -1,6 +1,7 @@
 #pragma once
 #include "vynl/SpscQueue.h"
 #include "vynl/Track.h"
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -80,6 +81,9 @@ public:
     void setTwoChannelMode(TwoChannelMode mode) noexcept;
 
     DeckState readDeck(int deck);
+    // Lo que EQ, filtro y ganancia hacen a graves, medios y agudos (1 = sin cambios).
+    // Sirve para que la forma de onda muestre lo que suena.
+    std::array<float, 3> bandLevels(int deck) const;
 
     // --- Hilo de audio ---
     // Canales 1-2: máster. Canales 3-4: auriculares. Los punteros nulos se saltan.

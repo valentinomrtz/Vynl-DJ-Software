@@ -23,6 +23,7 @@ public:
     void setTrack(std::shared_ptr<const LoadedTrack> track);
     void setMarks(const WaveMarks& marks);
     void setState(const vynl::DeckState& state);
+    void setBandLevels(const std::array<float, 3>& levels); // graves, medios y agudos
 
     void paint(juce::Graphics& g) override;
     void resized() override { tiles_.clear(); }
@@ -38,7 +39,8 @@ private:
     void requestSeek(double frame);
     void zoom(double factor);
     void drawWave(juce::Graphics& g);
-    juce::Image drawTile(std::int64_t index) const;
+    using Tile = std::array<juce::Image, 3>; // una capa por banda
+    Tile drawTile(std::int64_t index) const;
     void drawGrid(juce::Graphics& g);
 
     const Mode mode_;
@@ -49,6 +51,7 @@ private:
     double zoom_ = 256.0; // frames por píxel en modo detalle
     double dragStart_ = 0.0;
     // La onda se dibuja una vez por tramos y después solo se desplaza.
-    std::map<std::int64_t, juce::Image> tiles_;
+    std::map<std::int64_t, Tile> tiles_;
+    std::array<float, 3> levels_{1.0f, 1.0f, 1.0f};
     float tileScale_ = 1.0f; // píxeles físicos por píxel lógico
 };

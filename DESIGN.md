@@ -88,7 +88,10 @@ prototipo sea idéntica.
 `barra · FX y reloj máster · deck A | mezclador | deck B · árbol y tabla`
 
 - Decks en espejo, con el tempo pegado al mezclador.
-- Forma de onda por bandas: graves oscuros, medios en el color del deck, agudos casi blancos.
+- Forma de onda por bandas: graves oscuros detrás, medios en el color del deck, agudos casi blancos
+  delante, separados por un filo oscuro. Cada banda se ajusta al nivel habitual de la canción.
+- La onda sigue al EQ, al filtro y a la ganancia: la altura de cada banda es la que suena. La vista
+  general no cambia, para que siga sirviendo de mapa.
 - La vista general es más apagada que la onda, para no competir con ella.
 - En táctil, **la forma de onda es el jog**: arrastrar mueve, pellizcar amplía.
 - Local, SoundCloud y Spotify son secciones separadas: las condiciones de Spotify prohíben

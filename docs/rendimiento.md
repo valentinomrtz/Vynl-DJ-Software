@@ -136,5 +136,7 @@ i7-1165G7 con Iris Xe, pantalla 2880 × 1800 a 90 Hz, los dos decks sonando. Pro
 | **GPU, onda guardada por tramos** | **14** |
 | Software, onda guardada por tramos | 25 |
 
-Para probar sin GPU: `gpu` a `0` en `VYNL.settings`. Motor de audio, con mezclador incluido:
-1,2-1,5 % del tiempo disponible con dos decks y 2,2-2,4 % con cuatro.
+Para probar sin GPU: `gpu` a `0` en `VYNL.settings`. Motor de audio, con mezclador incluido y
+bloques de 128: 1,6 % del tiempo disponible con dos decks y 4 % con cuatro.
+
+Desde que la onda se dibuja en tres capas que siguen al EQ, la aplicación gasta un 20 % con GPU.

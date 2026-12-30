@@ -216,6 +216,7 @@ void DeckComponent::refresh(bool audioRunning) {
     if (track_ == nullptr) return;
 
     detail_.setState(state_);
+    detail_.setBandLevels(engine_.bandLevels(deck_)); // la vista general se queda entera, como mapa
     overview_.setState(state_);
     const auto time = "-" + formatTime((static_cast<double>(track_->frames) - state_.position) / track_->sampleRate);
     if (time != shownTime_) {

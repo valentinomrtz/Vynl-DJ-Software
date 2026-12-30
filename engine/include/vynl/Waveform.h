@@ -17,6 +17,8 @@ struct WavePoint {
 struct Waveform {
     int framesPerPoint = 0;
     std::vector<WavePoint> points;
+    // Pico habitual de cada banda (percentil 98): permite dibujar las tres con buen tamaño.
+    float lowPeak = 0.0f, midPeak = 0.0f, highPeak = 0.0f;
 };
 
 Waveform analyseWaveform(const Track& track, int framesPerPoint);

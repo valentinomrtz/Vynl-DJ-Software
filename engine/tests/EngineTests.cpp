@@ -456,6 +456,14 @@ TEST_CASE("El ecualizador actua en su banda y respeta las demas") {
     CHECK(relativeLevel(14000.0, [](Engine& e) { e.setEq(0, EqBand::high, -40.0f); }) < 0.05f);
     CHECK(relativeLevel(60.0, [](Engine& e) { e.setEq(0, EqBand::high, -40.0f); }) > 0.95f);
     CHECK_THAT(relativeLevel(30.0, [](Engine& e) { e.setEq(0, EqBand::low, 6.0f); }), WithinAbs(1.995, 0.1));
+    // Quitar los medios no toca los extremos.
+    CHECK(relativeLevel(60.0, [](Engine& e) { e.setEq(0, EqBand::mid, -40.0f); }) > 0.95f);
+    CHECK(relativeLevel(12000.0, [](Engine& e) { e.setEq(0, EqBand::mid, -40.0f); }) > 0.95f);
+    // Con las tres bandas iguales, el nivel es uniforme también en los cortes.
+    for (const double hz : {100.0, 220.0, 700.0, 2800.0, 9000.0})
+        CHECK_THAT(relativeLevel(hz, [](Engine& e) {
+            for (const auto band : {EqBand::low, EqBand::mid, EqBand::high}) e.setEq(0, band, -6.0f);
+        }), WithinAbs(0.501, 0.01));
 }
 
 TEST_CASE("Ganancia y filtro") {
@@ -547,4 +555,43 @@ TEST_CASE("Alinear golpes con tempos y rejillas distintos") {
     CHECK_THAT(gap(), WithinAbs(0.0, 1e-4));
     CHECK_FALSE(e.alignBeats(1, 1));
     CHECK_FALSE(e.setGrid(0, 0.0, 0.0));
+}
+
+TEST_CASE("La onda separa graves, medios y agudos") {
+    const auto bands = [](double hz) {
+        const auto w = analyseWaveform(*sine(hz, 48000), 256);
+        return std::array{w.lowPeak, w.midPeak, w.highPeak};
+    };
+    const auto low = bands(60.0), mid = bands(800.0), high = bands(9000.0);
+    CHECK_THAT(low[0], WithinAbs(0.5, 0.03));
+    CHECK(low[1] < 0.02f);
+    CHECK(low[2] < 0.02f);
+    CHECK_THAT(mid[1], WithinAbs(0.5, 0.03));
+    CHECK(mid[0] < 0.02f);
+    CHECK(mid[2] < 0.02f);
+    CHECK_THAT(high[2], WithinAbs(0.5, 0.03));
+    CHECK(high[0] < 0.02f);
+    CHECK(high[1] < 0.02f);
+}
+
+TEST_CASE("Los niveles por banda que se dibujan son los que suenan") {
+    const auto agree = [](auto setup) {
+        Engine e(1);
+        setup(e);
+        const auto shown = e.bandLevels(0);
+        const std::array hz{80.0, 900.0, 8000.0};
+        for (std::size_t i = 0; i < 3; ++i)
+            CHECK_THAT(relativeLevel(hz[i], setup), WithinAbs(shown[i], 0.02 + 0.03 * shown[i]));
+    };
+    agree([](Engine&) {});
+    agree([](Engine& e) { e.setEq(0, EqBand::low, -40.0f); });
+    agree([](Engine& e) { e.setEq(0, EqBand::mid, -20.0f); });
+    agree([](Engine& e) { e.setEq(0, EqBand::high, -40.0f); e.setTrim(0, -3.0f); });
+    agree([](Engine& e) { e.setFilter(0, -0.5f); });
+    agree([](Engine& e) { e.setFilter(0, 0.6f); });
+    Engine e(1);
+    CHECK(e.bandLevels(0) == std::array{1.0f, 1.0f, 1.0f});
+    e.setEq(0, EqBand::low, -40.0f);
+    CHECK(e.bandLevels(0)[0] < 0.05f);
+    CHECK(e.bandLevels(0)[2] > 0.95f);
 }

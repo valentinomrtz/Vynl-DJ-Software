@@ -1,67 +1,37 @@
 #include "ChannelStrip.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <numbers>
 
 namespace vynl {
 
 namespace {
 constexpr int kUpdateFrames = 32; // los coeficientes se recalculan cada tantos frames
-constexpr std::array<double, 3> kBandHz{200.0, 1000.0, 3500.0};
 constexpr float kDamping = 1.0f / 1.1f; // resonancia suave del filtro
 
 float towards(float current, float target, float step) noexcept {
     return current + std::clamp(target - current, -step, step);
 }
+// Al mínimo, la banda desaparece del todo.
+float bandGain(float db) noexcept { return db <= -40.0f ? 0.0f : std::pow(10.0f, db / 20.0f); }
 } // namespace
 
 void ChannelStrip::prepare(double sampleRate) noexcept {
     *this = {};
     rate_ = sampleRate;
+    eqWetStep_ = static_cast<float>(1.0 / (0.02 * sampleRate));
+    for (auto& side : isolators_) {
+        side.lowMid.prepare(kLowMidHz, sampleRate);
+        side.midHigh.prepare(kMidHighHz, sampleRate);
+        side.align.prepare(kMidHighHz, sampleRate);
+    }
 }
 
-float ChannelStrip::Biquad::run(float x, std::size_t c) noexcept {
-    const float y = b0 * x + s1[c];
-    s1[c] = b1 * x - a1 * y + s2[c];
-    s2[c] = b2 * x - a2 * y;
-    // Sin entrada, el estado decae hasta denormales: se corta antes.
-    if (std::abs(s1[c]) < 1.0e-15f) s1[c] = 0.0f;
-    if (std::abs(s2[c]) < 1.0e-15f) s2[c] = 0.0f;
-    return y;
-}
-
-// Filtros de Robert Bristow-Johnson: estante, campana y estante. A 0 dB no alteran la señal.
-void ChannelStrip::setBand(std::size_t band, float db) noexcept {
-    auto& f = bands_[band];
-    if (db == 0.0f) {
-        f.b0 = 1.0f;
-        f.b1 = f.a1;
-        f.b2 = f.a2;
-        return;
-    }
-    const double a = std::pow(10.0, db / 40.0);
-    const double w = 2.0 * std::numbers::pi * kBandHz[band] / rate_;
-    const double cosine = std::cos(w);
-    double b0, b1, b2, a0, a1, a2;
-    if (band == 1) {
-        const double alpha = std::sin(w) / (2.0 * 0.5);
-        b0 = 1.0 + alpha * a; b1 = -2.0 * cosine; b2 = 1.0 - alpha * a;
-        a0 = 1.0 + alpha / a; a1 = b1;            a2 = 1.0 - alpha / a;
-    } else {
-        const double sign = band == 0 ? 1.0 : -1.0;
-        const double root = 2.0 * std::sqrt(a) * std::sin(w) / std::numbers::sqrt2;
-        b0 = a * ((a + 1.0) - sign * (a - 1.0) * cosine + root);
-        b1 = sign * 2.0 * a * ((a - 1.0) - sign * (a + 1.0) * cosine);
-        b2 = a * ((a + 1.0) - sign * (a - 1.0) * cosine - root);
-        a0 = (a + 1.0) + sign * (a - 1.0) * cosine + root;
-        a1 = sign * -2.0 * ((a - 1.0) + sign * (a + 1.0) * cosine);
-        a2 = (a + 1.0) + sign * (a - 1.0) * cosine - root;
-    }
-    f.b0 = static_cast<float>(b0 / a0);
-    f.b1 = static_cast<float>(b1 / a0);
-    f.b2 = static_cast<float>(b2 / a0);
-    f.a1 = static_cast<float>(a1 / a0);
-    f.a2 = static_cast<float>(a2 / a0);
+float ChannelStrip::Isolator::run(float x, const std::array<float, 3>& gains) noexcept {
+    const auto [low, rest] = lowMid.split(x);
+    const auto [mid, high] = midHigh.split(rest);
+    return gains[0] * align.align(low) + gains[1] * mid + gains[2] * high;
 }
 
 void ChannelStrip::setFilter(float position) noexcept {
@@ -93,8 +63,8 @@ void ChannelStrip::update(const StripSettings& target) noexcept {
     }
     for (std::size_t i = 0; i < 3; ++i) {
         if (eqDb_[i] == target.eq[i]) continue;
-        eqDb_[i] = towards(eqDb_[i], target.eq[i], 900.0f * seconds); // de tope a tope en unos 35 ms
-        setBand(i, eqDb_[i]);
+        eqDb_[i] = target.eq[i];
+        eqTarget_[i] = bandGain(eqDb_[i]);
     }
     if (filter_ != target.filter) {
         const float next = towards(filter_, target.filter, 20.0f * seconds);
@@ -102,6 +72,25 @@ void ChannelStrip::update(const StripSettings& target) noexcept {
         filter_ = filter_ * next < 0.0f ? 0.0f : next;
         setFilter(filter_);
     }
+}
+
+float ChannelStrip::response(const StripSettings& settings, double hz, double sampleRate) noexcept {
+    ChannelStrip strip;
+    strip.prepare(sampleRate);
+    using Complex = std::complex<double>;
+    Complex total = std::pow(10.0, settings.trim / 20.0);
+    // Las tres bandas salen en fase, así que sus aportaciones se suman sin más.
+    const double low = Crossover::lowShare(hz, kLowMidHz), belowHigh = Crossover::lowShare(hz, kMidHighHz);
+    total *= low * bandGain(settings.eq[0])
+           + (1.0 - low) * (belowHigh * bandGain(settings.eq[1]) + (1.0 - belowHigh) * bandGain(settings.eq[2]));
+    if (settings.filter != 0.0f) {
+        strip.setFilter(settings.filter);
+        const double w = std::tan(std::numbers::pi * std::min(hz, 0.45 * sampleRate) / sampleRate) / strip.g_;
+        const Complex denominator(1.0 - w * w, kDamping * w);
+        const Complex filtered = (settings.filter < 0.0f ? 1.0 : -w * w) / denominator;
+        total *= 1.0 + static_cast<double>(strip.wet_) * (filtered - 1.0);
+    }
+    return static_cast<float>(std::abs(total));
 }
 
 StereoSample ChannelStrip::process(StereoSample in, const StripSettings& target) noexcept {
@@ -113,9 +102,19 @@ StereoSample ChannelStrip::process(StereoSample in, const StripSettings& target)
         trim_ += (trimTarget_ - trim_) * 0.004f;
         if (std::abs(trimTarget_ - trim_) < 1.0e-5f) trim_ = trimTarget_;
     }
+    bool flat = true;
+    for (std::size_t i = 0; i < 3; ++i) {
+        eq_[i] += (eqTarget_[i] - eq_[i]) * 0.004f;
+        if (std::abs(eqTarget_[i] - eq_[i]) < 1.0e-5f) eq_[i] = eqTarget_[i];
+        flat = flat && eq_[i] == 1.0f;
+    }
+    eqWet_ = towards(eqWet_, flat ? 0.0f : 1.0f, eqWetStep_);
+
     std::array<float, 2> x{in.left * trim_, in.right * trim_};
     for (std::size_t c = 0; c < 2; ++c) {
-        for (auto& band : bands_) x[c] = band.run(x[c], c);
+        // Siempre en marcha: así está listo cuando se mueve un mando.
+        const float shaped = isolators_[c].run(x[c], eq_);
+        if (eqWet_ > 0.0f) x[c] += eqWet_ * (shaped - x[c]);
         x[c] = runFilter(x[c], c);
     }
     return {x[0], x[1]};

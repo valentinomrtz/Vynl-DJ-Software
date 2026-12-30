@@ -45,16 +45,27 @@ double WaveformView::frameAtLeft() const {
     return mode_ == Mode::detail ? state_.position - 0.5 * getWidth() * framesPerPixel() : 0.0;
 }
 
-juce::Image WaveformView::drawTile(std::int64_t index) const {
+void WaveformView::setBandLevels(const std::array<float, 3>& levels) {
+    if (levels == levels_) return;
+    levels_ = levels;
+    repaint();
+}
+
+WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
     const bool detail = mode_ == Mode::detail;
     const auto& wave = detail ? track_->detail : track_->overview;
     const auto size = static_cast<std::int64_t>(wave.points.size());
     const double perColumn = framesPerPixel() / tileScale_ / wave.framesPerPoint;
-    const int height = juce::roundToInt(static_cast<float>(getHeight()) * tileScale_);
+    const int height = std::max(2, juce::roundToInt(static_cast<float>(getHeight()) * tileScale_));
     const float middle = 0.5f * static_cast<float>(height);
-    const float reach = middle - (detail ? 6.0f : 2.0f) * tileScale_;
+    const float reach = middle - (detail ? 4.0f : 2.0f) * tileScale_;
+    // Cada banda ocupa su tramo de altura: graves detrás, medios en medio y agudos delante.
+    // No se amplía más de 8 veces, para no inflar el ruido de una banda vacía.
+    const auto gain = [reach](float share, float usual) { return share * reach / std::max(usual, share / 8.0f); };
+    const std::array<float, 3> gains{gain(0.92f, wave.lowPeak), gain(0.6f, wave.midPeak), gain(0.32f, wave.highPeak)};
 
-    std::array<juce::RectangleList<float>, 3> bars;
+    std::array<juce::RectangleList<float>, 3> bars, edges;
+    const float edge = detail ? 1.5f * tileScale_ : 0.0f;
     for (int x = 0; x < kTileWidth; ++x) {
         const auto column = static_cast<double>(index * kTileWidth + x);
         const auto start = static_cast<std::int64_t>(column * perColumn);
@@ -65,22 +76,28 @@ juce::Image WaveformView::drawTile(std::int64_t index) const {
             const auto& point = wave.points[static_cast<size_t>(i)];
             peak = {std::max(peak[0], point.low), std::max(peak[1], point.mid), std::max(peak[2], point.high)};
         }
-        constexpr std::array<float, 3> gain{1.7f, 0.8f, 0.7f};
         for (size_t band = 0; band < 3; ++band) {
-            const float half = std::max(band == 1 ? 0.5f : 0.0f, std::min(1.0f, peak[band] * gain[band]) * reach);
-            if (half > 0.4f) bars[band].addWithoutMerging({static_cast<float>(x), middle - half, 1.0f, 2.0f * half});
+            const float half = std::min(reach, peak[band] * gains[band]);
+            if (half < 0.5f) continue;
+            const auto left = static_cast<float>(x);
+            bars[band].addWithoutMerging({left, middle - half, 1.0f, 2.0f * half});
+            // Un filo oscuro separa cada banda de la que tiene detrás.
+            if (band > 0 && edge > 0.0f && half > 2.0f * edge)
+                edges[band].addWithoutMerging({left, middle - half - edge, 1.0f, 2.0f * (half + edge)});
         }
     }
-    juce::Image image(juce::Image::RGB, kTileWidth, std::max(1, height), false);
-    juce::Graphics g(image);
-    g.fillAll(theme::panel);
     const auto& deck = theme::decks[deck_];
     const std::array<juce::Colour, 3> colours{deck.dark, deck.main, deck.light};
+    Tile tile;
     for (size_t band = 0; band < 3; ++band) {
+        tile[band] = juce::Image(juce::Image::ARGB, kTileWidth, height, true);
+        juce::Graphics g(tile[band]);
+        g.setColour(theme::panel);
+        g.fillRectList(edges[band]);
         g.setColour(detail ? colours[band] : theme::panel.interpolatedWith(colours[band], 0.8f));
         g.fillRectList(bars[band]);
     }
-    return image;
+    return tile;
 }
 
 void WaveformView::drawWave(juce::Graphics& g) {
@@ -95,11 +112,16 @@ void WaveformView::drawWave(juce::Graphics& g) {
     const auto first = std::max<std::int64_t>(0, tileOf(left)), last = tileOf(left + width);
     std::erase_if(tiles_, [&](const auto& tile) { return tile.first < first - 2 || tile.first > last + 2; });
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    for (auto i = first; i <= last; ++i) {
-        auto& tile = tiles_[i];
-        if (tile.isNull()) tile = drawTile(i);
-        g.drawImageTransformed(tile, juce::AffineTransform::scale(1.0f / tileScale_)
-            .translated(static_cast<float>(i * kTileWidth - left) / tileScale_, 0.0f));
+    for (auto i = first; i <= last; ++i)
+        if (!tiles_.contains(i)) tiles_[i] = drawTile(i);
+    const float middle = 0.5f * static_cast<float>(getHeight());
+    for (size_t band = 0; band < 3; ++band) {
+        const float level = levels_[band];
+        if (level < 0.02f) continue;
+        for (auto i = first; i <= last; ++i)
+            g.drawImageTransformed(tiles_[i][band], juce::AffineTransform::scale(1.0f / tileScale_)
+                .translated(static_cast<float>(i * kTileWidth - left) / tileScale_, 0.0f)
+                .scaled(1.0f, level, 0.0f, middle));
     }
 }
 

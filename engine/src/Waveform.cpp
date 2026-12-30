@@ -1,9 +1,20 @@
 #include "vynl/Waveform.h"
+#include "Crossover.h"
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace vynl {
+
+namespace {
+float usualPeak(const std::vector<WavePoint>& points, float WavePoint::*band) {
+    std::vector<float> values;
+    values.reserve(points.size());
+    for (const auto& p : points) values.push_back(p.*band);
+    const auto at = values.begin() + static_cast<std::ptrdiff_t>((values.size() - 1) * 98 / 100);
+    std::nth_element(values.begin(), at, values.end());
+    return *at;
+}
+} // namespace
 
 Waveform analyseWaveform(const Track& track, int framesPerPoint) {
     Waveform result;
@@ -14,11 +25,10 @@ Waveform analyseWaveform(const Track& track, int framesPerPoint) {
     result.framesPerPoint = framesPerPoint;
     result.points.reserve((total + step - 1) / step);
 
-    const auto coefficient = [&track](double hz) {
-        return static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * hz / track.sampleRate));
-    };
-    const float lowAmount = coefficient(250.0), highAmount = coefficient(2500.0);
-    float low1 = 0.0f, low2 = 0.0f, high1 = 0.0f;
+    // Cortes de 24 dB por octava, para que un bombo no aparezca también en los medios.
+    Crossover lowCut, highCut;
+    lowCut.prepare(kLowMidHz, track.sampleRate);
+    highCut.prepare(kMidHighHz, track.sampleRate);
 
     for (std::size_t start = 0; start < total; start += step) {
         const auto end = std::min(start + step, total);
@@ -27,15 +37,17 @@ Waveform analyseWaveform(const Track& track, int framesPerPoint) {
             p.min = std::min({p.min, track.left[i], track.right[i]});
             p.max = std::max({p.max, track.left[i], track.right[i]});
             const float x = 0.5f * (track.left[i] + track.right[i]);
-            low1 += lowAmount * (x - low1);
-            low2 += lowAmount * (low1 - low2);
-            high1 += highAmount * (x - high1);
-            p.low = std::max(p.low, std::abs(low2));
-            p.mid = std::max(p.mid, std::abs(high1 - low2));
-            p.high = std::max(p.high, std::abs(x - high1));
+            const auto [low, rest] = lowCut.split(x);
+            const auto [mid, high] = highCut.split(rest);
+            p.low = std::max(p.low, std::abs(low));
+            p.mid = std::max(p.mid, std::abs(mid));
+            p.high = std::max(p.high, std::abs(high));
         }
         result.points.push_back(p);
     }
+    result.lowPeak = usualPeak(result.points, &WavePoint::low);
+    result.midPeak = usualPeak(result.points, &WavePoint::mid);
+    result.highPeak = usualPeak(result.points, &WavePoint::high);
     return result;
 }
 

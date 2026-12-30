@@ -158,6 +158,19 @@ DeckState Engine::readDeck(int deck) {
             c.peak.exchange(0.0f, std::memory_order_relaxed)};
 }
 
+std::array<float, 3> Engine::bandLevels(int deck) const {
+    if (!validDeck(deck)) return {1.0f, 1.0f, 1.0f};
+    const auto& c = *channels_[static_cast<std::size_t>(deck)];
+    StripSettings settings;
+    settings.trim = c.trim.load(std::memory_order_relaxed);
+    for (std::size_t b = 0; b < 3; ++b) settings.eq[b] = c.eq[b].load(std::memory_order_relaxed);
+    settings.filter = c.filter.load(std::memory_order_relaxed);
+    // Frecuencias representativas de cada banda; la de salida apenas influye en el resultado.
+    constexpr double rate = 48000.0;
+    return {ChannelStrip::response(settings, 80.0, rate), ChannelStrip::response(settings, 900.0, rate),
+            ChannelStrip::response(settings, 8000.0, rate)};
+}
+
 void Engine::apply(const Command& command) noexcept {
     auto& channel = *channels_[static_cast<std::size_t>(command.deck)];
     auto& deck = channel.deck;
