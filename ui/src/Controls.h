@@ -62,6 +62,23 @@ private:
     bool held_ = false;
 };
 
+// Nivel de un stem: tocar lo quita o lo pone, arrastrar de lado lo regula.
+class StemCell : public juce::Slider {
+public:
+    StemCell(const juce::String& label, const juce::String& accessibleName, ColourSource colour);
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override {}
+
+private:
+    juce::String label_;
+    ColourSource colour_;
+    double before_ = 1.0, last_ = 1.0; // al pulsar, y el que vuelve al ponerlo
+    bool dragging_ = false;
+};
+
 class Meter : public juce::Component {
 public:
     Meter() { setInterceptsMouseClicks(false, false); }

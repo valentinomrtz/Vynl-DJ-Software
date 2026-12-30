@@ -10,6 +10,8 @@ struct StereoSample {
 };
 
 StereoSample readTrack(const Track& track, double position) noexcept;
+// Con cada stem a su nivel. Sin stems, o con todos a 1, es la lectura normal.
+StereoSample readTrack(const Track& track, double position, const StemLevels& levels) noexcept;
 
 // Cambia la velocidad sin cambiar el tono: lee el track a su velocidad original y, cuando se
 // aleja de la posición nominal, salta a un punto cercano cuya onda encaje (WSOLA). Antes de
@@ -19,7 +21,7 @@ public:
     void prepare(double outputRate) noexcept { outputRate_ = outputRate; }
     void reset(double position) noexcept;
     // nominal: posición que marca el tempo; se devuelve lo que debe sonar en ella.
-    StereoSample next(const Track& track, double nominal, double tempo) noexcept;
+    StereoSample next(const Track& track, double nominal, double tempo, const StemLevels& levels) noexcept;
     double audiblePosition() const noexcept { return current_; }
 
 private:

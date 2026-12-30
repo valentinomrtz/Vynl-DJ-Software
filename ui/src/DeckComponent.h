@@ -1,6 +1,7 @@
 #pragma once
 #include "Controls.h"
 #include "CueStore.h"
+#include "StemService.h"
 #include "TrackLoader.h"
 #include "WaveformViews.h"
 #include "vynl/Engine.h"
@@ -8,7 +9,8 @@
 class DeckComponent : public juce::Component, public juce::FileDragAndDropTarget,
                       public juce::DragAndDropTarget {
 public:
-    DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, int deck);
+    DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, StemService& stems, int deck);
+    ~DeckComponent() override { if (stemRequest_ != nullptr) stemRequest_->cancelled = true; }
     void setOther(const DeckComponent& other) { other_ = &other; }
 
     void load(const LocalTrack& track);
@@ -50,6 +52,9 @@ private:
     void clearHotCue(size_t index);
     void saveHotCues();
     void updateCells();
+    void requestStems();
+    void stemButton();
+    void showStems(const juce::String& text);
     bool requireAudio();
     void showStatus(const juce::String& text, bool isError);
     double beatAt(double frame) const { return (frame - marks_.firstBeat) / marks_.framesPerBeat; }
@@ -59,6 +64,10 @@ private:
     vynl::Engine& engine_;
     TrackLoader& loader_;
     CueStore& cues_;
+    StemService& stems_;
+    std::shared_ptr<StemService::Request> stemRequest_; // en curso para el track puesto
+    bool stemsReady_ = false;
+    juce::uint32 stemsStarted_ = 0;
     const int deck_;
     const bool mirrored_; // el deck B, con el tempo pegado al mezclador
     const DeckComponent* other_ = nullptr;
@@ -83,5 +92,7 @@ private:
     std::array<Cell, 5> loops_;
     std::array<Cell, 8> hotCues_;
     Fader tempo_;
-    juce::Rectangle<int> header_, phase_, tempoText_;
+    Cell stemButton_;
+    std::array<std::unique_ptr<StemCell>, vynl::kStems> stemCells_;
+    juce::Rectangle<int> stemRow_, header_, phase_, tempoText_;
 };

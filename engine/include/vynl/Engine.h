@@ -72,6 +72,9 @@ public:
     void setTempo(int deck, double ratio); // 0.5 a 2, 1 = velocidad original
     void setVolume(int deck, float level); // 0 a 1
     void setKeyLock(int deck, bool on);    // cambiar el tempo sin cambiar el tono
+    // Pone los stems a un track ya cargado, por su identidad en DeckState.
+    bool attachStems(const void* track, std::unique_ptr<const Stems> stems);
+    void setStemLevel(int deck, Stem stem, float level); // 0 a 1
     void setPfl(int deck, bool on);
     void setTrim(int deck, float db);               // -24 a 12
     void setEq(int deck, EqBand band, float db);    // -40 a 6

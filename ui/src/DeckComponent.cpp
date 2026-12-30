@@ -16,8 +16,8 @@ juce::String formatTime(double seconds) {
 }
 }
 
-DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, int deck)
-    : engine_(engine), loader_(loader), cues_(cues), deck_(deck), mirrored_(deck % 2 == 1),
+DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, StemService& stems, int deck)
+    : engine_(engine), loader_(loader), cues_(cues), stems_(stems), deck_(deck), mirrored_(deck % 2 == 1),
       detail_(WaveformView::Mode::detail, deck), overview_(WaveformView::Mode::overview, deck),
       cue_("CUE", [] { return theme::cue; }), sync_("SYNC"), keyLock_("KEY"),
       tempo_("Tempo " + juce::String(deck == 0 ? "A" : "B"), true,
@@ -51,6 +51,16 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
         hotCues_[i].onSecondary = [this, i] { clearHotCue(i); };
         addAndMakeVisible(hotCues_[i]);
     }
+    const char* names[] = {"BATERÍA", "BAJO", "MELODÍA", "VOZ"};
+    for (size_t s = 0; s < stemCells_.size(); ++s) {
+        stemCells_[s] = std::make_unique<StemCell>(utf8(names[s]), utf8(names[s]) + letter, [index = static_cast<size_t>(deck_) % 2] { return theme::decks[index].main; });
+        stemCells_[s]->onValueChange = [this, s] { engine_.setStemLevel(deck_, static_cast<vynl::Stem>(s), static_cast<float>(stemCells_[s]->getValue())); };
+        addChildComponent(*stemCells_[s]);
+    }
+    stemButton_.setTitle("Stems" + letter);
+    stemButton_.onClick = [this] { stemButton(); };
+    addAndMakeVisible(stemButton_);
+    showStems("Separar stems");
     tempo_.setInverted(); // hacia abajo, más rápido, como en platos y controladoras
     tempo_.onValueChange = [this] {
         engine_.setTempo(deck_, 1.0 + tempo_.getValue() / 100.0);
@@ -123,11 +133,57 @@ void DeckComponent::confirmLoad() {
         const double ms = own ? (*own)[i] : meta.hotCuesMs[i] < 0.0 ? -1.0 : meta.hotCuesMs[i] + track_->traktorOffsetMs;
         marks_.hotCues[i] = ms < 0.0 ? -1.0 : std::min(toFrame(ms), static_cast<double>(track_->frames));
     }
+    if (stemRequest_ != nullptr) stemRequest_->onProgress = [](int, int) {}; // la anterior sigue, pero ya no es de este track
+    stemRequest_.reset();
+    stemsReady_ = false;
+    for (auto& cell : stemCells_) cell->setValue(1.0, juce::sendNotificationSync);
+    showStems("Separar stems");
+    if (stems_.cached(meta.file)) requestStems();
     detail_.setTrack(track_);
     overview_.setTrack(track_);
     showStatus({}, false);
     updateCells();
     if (onTrackChanged) onTrackChanged();
+}
+
+void DeckComponent::showStems(const juce::String& text) {
+    const bool usable = stems_.available() || stemsReady_ || stemRequest_ != nullptr;
+    stemButton_.setButtonText(usable ? text : utf8("Stems no disponibles: falta la carpeta «stems»"));
+    stemButton_.setEnabled(usable && track_ != nullptr);
+    stemButton_.setVisible(!stemsReady_);
+    for (auto& cell : stemCells_) cell->setVisible(stemsReady_);
+}
+
+void DeckComponent::stemButton() {
+    if (track_ == nullptr) return;
+    if (stemRequest_ == nullptr) return requestStems();
+    stemRequest_->cancelled = true;
+    stemRequest_.reset();
+    showStems("Separar stems");
+}
+
+void DeckComponent::requestStems() {
+    stemRequest_ = std::make_shared<StemService::Request>();
+    stemsStarted_ = 0;
+    const std::weak_ptr<StemService::Request> mine = stemRequest_;
+    const auto current = [safe = SafePointer(this), mine] { return safe != nullptr && safe->stemRequest_ != nullptr && safe->stemRequest_ == mine.lock(); };
+    stemRequest_->onProgress = [this, current](int done, int total) {
+        if (!current()) return;
+        const auto now = juce::Time::getMillisecondCounter();
+        if (done == 0) stemsStarted_ = now;
+        auto text = "Separando " + juce::String(100 * done / std::max(1, total)) + " %";
+        if (done > 0) text << ", faltan " << juce::jmax(1, juce::roundToInt((now - stemsStarted_) / 60000.0 / done * (total - done))) << " min";
+        showStems(text + utf8(". Toca para cancelar"));
+    };
+    stemRequest_->onDone = [this, current, id = state_.track](std::unique_ptr<vynl::Stems> stems, const juce::String& error) {
+        if (!current()) return;
+        stemRequest_.reset();
+        stemsReady_ = stems != nullptr && engine_.attachStems(id, std::move(stems));
+        showStems("Separar stems");
+        if (error.isNotEmpty()) showStatus(error, true);
+    };
+    showStems(stems_.cached(track_->meta.file) ? "Leyendo stems..." : "Esperando para separar. Toca para cancelar");
+    stems_.request(track_->meta.file, track_->frames, stemRequest_);
 }
 
 bool DeckComponent::requireAudio() {
@@ -356,7 +412,9 @@ void DeckComponent::resized() {
     const auto row = [](juce::Rectangle<int> r, auto& cells, int count) {
         for (int i = 0; i < count; ++i) {
             const int width = (r.getWidth() - (count - 1 - i)) / (count - i);
-            cells[static_cast<size_t>(i)].setBounds(r.removeFromLeft(width));
+            auto& cell = cells[static_cast<size_t>(i)];
+            if constexpr (requires { cell->setBounds(r); }) cell->setBounds(r.removeFromLeft(width));
+            else cell.setBounds(r.removeFromLeft(width));
             r.removeFromLeft(1);
         }
     };
@@ -368,6 +426,10 @@ void DeckComponent::resized() {
         transport.removeFromLeft(1);
     }
     row(transport, loops_, 5);
+    area.removeFromBottom(1);
+    stemRow_ = area.removeFromBottom(36);
+    stemButton_.setBounds(stemRow_);
+    row(stemRow_, stemCells_, vynl::kStems);
     area.removeFromBottom(1);
     overview_.setBounds(area.removeFromBottom(34));
     area.removeFromBottom(1);

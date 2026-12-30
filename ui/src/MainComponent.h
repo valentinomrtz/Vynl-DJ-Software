@@ -52,6 +52,7 @@ private:
     TrackLoader loader_;
     CueStore cues_;
     juce::AudioDeviceManager devices_;
+    StemService stems_;
     juce::OwnedArray<DeckComponent> decks_;
 
     FxComponent fx_;

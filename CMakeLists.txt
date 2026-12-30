@@ -9,6 +9,8 @@ option(VYNL_BUILD_APP "Compilar la aplicacion (descarga JUCE)" ON)
 option(VYNL_BUILD_TOOLS "Compilar las herramientas HID (descarga hidapi)" ON)
 option(VYNL_BUILD_TESTS "Compilar las pruebas (descarga Catch2)" ON)
 
+option(VYNL_BUILD_STEMS "Compilar el separador de stems (descarga 260 MB, solo Windows)" ${WIN32})
+
 include(FetchContent)
 
 enable_testing()
@@ -19,4 +21,7 @@ if(VYNL_BUILD_TOOLS)
 endif()
 if(VYNL_BUILD_APP)
   add_subdirectory(ui)
+  if(VYNL_BUILD_STEMS AND WIN32)
+    add_subdirectory(stems)
+  endif()
 endif()

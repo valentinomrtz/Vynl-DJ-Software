@@ -132,13 +132,13 @@ float Deck::endFade(const Track& track, double position) noexcept {
     return static_cast<float>(std::clamp(left / (kFadeSeconds * track.sampleRate), 0.0, 1.0));
 }
 
-StereoSample Deck::read(const Voice& voice) noexcept {
-    const auto s = readTrack(*voice.track, voice.position);
+StereoSample Deck::read(const Voice& voice, const StemLevels& levels) noexcept {
+    const auto s = readTrack(*voice.track, voice.position, levels);
     const float fade = endFade(*voice.track, voice.position);
     return {s.left * fade, s.right * fade};
 }
 
-StereoSample Deck::next(double tempo, bool keyLock) noexcept {
+StereoSample Deck::next(double tempo, bool keyLock, const StemLevels& levels) noexcept {
     StereoSample out;
     // Con el tempo original no hay nada que corregir.
     if (const bool lock = keyLock && std::abs(tempo - 1.0) > 1.0e-5; lock != locked_) {
@@ -149,7 +149,7 @@ StereoSample Deck::next(double tempo, bool keyLock) noexcept {
 
     for (auto& tail : tails_) {
         if (tail.gain <= 0.0f) continue;
-        const auto s = read(tail);
+        const auto s = read(tail, levels);
         out.left += s.left * tail.gain;
         out.right += s.right * tail.gain;
         tail.position += (tail.originalPitch ? 1.0 : tempo) * tail.track->sampleRate / outputRate_;
@@ -160,11 +160,11 @@ StereoSample Deck::next(double tempo, bool keyLock) noexcept {
         main_.gain = std::min(1.0f, main_.gain + fadeStep_);
         auto s = StereoSample{};
         if (locked_) {
-            s = keyLock_.next(*track_, main_.position, tempo);
+            s = keyLock_.next(*track_, main_.position, tempo, levels);
             const float fade = endFade(*track_, main_.position);
             s = {s.left * fade, s.right * fade};
         } else {
-            s = read(main_);
+            s = read(main_, levels);
         }
         out.left += s.left * main_.gain;
         out.right += s.right * main_.gain;

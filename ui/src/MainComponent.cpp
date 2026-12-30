@@ -10,6 +10,17 @@ constexpr auto kDeviceKey = "audioDevice";
 constexpr auto kProfileKey = "colourProfile";
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 
+juce::File folderSetting(const juce::PropertiesFile& settings, const char* key, const juce::File& usual) {
+    const auto chosen = settings.getValue(key);
+    return juce::File::isAbsolutePath(chosen) ? juce::File(chosen) : usual;
+}
+juce::File stemsFolder(const juce::PropertiesFile& settings) {
+    return folderSetting(settings, "stemsFolder", juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile("stems"));
+}
+juce::File stemsCache(const juce::PropertiesFile& settings) {
+    // Ocupan mucho y se pueden rehacer: fuera de la carpeta que se sincroniza entre equipos.
+    return folderSetting(settings, "stemsCache", juce::File::getSpecialLocation(juce::File::windowsLocalAppData).getChildFile("VYNL").getChildFile("stems"));
+}
 juce::File musicFolder(const juce::PropertiesFile& settings) {
     const auto chosen = settings.getValue("musicFolder");
     return juce::File::isAbsolutePath(chosen) ? juce::File(chosen)
@@ -19,7 +30,8 @@ juce::File musicFolder(const juce::PropertiesFile& settings) {
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     : settings_(settings), look_(look), engine_(kDecks),
-      cues_(settings.getFile().getSiblingFile("hotcues.json")), fx_(engine_, settings), mixer_(engine_),
+      cues_(settings.getFile().getSiblingFile("hotcues.json")),
+      stems_(stemsFolder(settings), stemsCache(settings)), fx_(engine_, settings), mixer_(engine_),
       master_("MAIN", utf8("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
       cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
       cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
@@ -37,7 +49,7 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     profile_.onChange = [this] { chooseProfile(profile_.getSelectedItemIndex()); };
 
     for (int i = 0; i < kDecks; ++i) {
-        auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, i));
+        auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, stems_, i));
         deck->onFileDropped = [this, i](const juce::File& file) { loadFile(i, file); };
         deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
         const auto key = "keyLock" + juce::String(i);
@@ -328,7 +340,7 @@ void MainComponent::resized() {
 
     fx_.setBounds(area.removeFromTop(kFxBar));
     area.removeFromTop(1);
-    auto decks = area.removeFromTop(juce::jlimit(330, 470, area.getHeight() * 54 / 100));
+    auto decks = area.removeFromTop(juce::jlimit(367, 507, area.getHeight() * 58 / 100));
     area.removeFromTop(1);
     sources_.setBounds(area);
     constexpr int mixer = 238;

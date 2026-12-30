@@ -212,6 +212,82 @@ void testAudio(const juce::File& folder, const juce::StringArray& arguments) {
     }
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
 }
+
+// Solo a mano: VYNL_PRUEBA_STEMS=carpeta con el separador. Tarda varios minutos.
+void testStems(const juce::File& folder, const juce::StringArray& arguments, const juce::String& tools) {
+    juce::PropertiesFile settings(folder.getChildFile("Stems.settings"), juce::PropertiesFile::Options());
+    settings.setValue("gpu", false);
+    settings.setValue("openAudio", false);
+    settings.setValue("stemsFolder", tools);
+    settings.setValue("stemsCache", folder.getChildFile("stems").getFullPathName());
+    theme::Look look;
+    theme::apply("acido", look);
+    juce::LookAndFeel::setDefaultLookAndFeel(&look);
+    const juce::File song(arguments[2]);
+    const auto snap = [&](MainComponent& app, const char* name) {
+        const auto file = juce::File(arguments[0]).getChildFile(name);
+        file.deleteFile();
+        juce::FileOutputStream out(file);
+        juce::PNGImageFormat().writeImageToStream(app.createComponentSnapshot(app.getLocalBounds(), true, 1.5f), out);
+    };
+    for (const bool again : {false, true}) {
+        MainComponent app(settings, look);
+        const auto frames = [&](int count) { for (int i = 0; i < count; ++i) { run(20); app.refresh(); } };
+        frames(60);
+        app.loadFile(0, song);
+        frames(200);
+        auto* button = find<Cell>(app, "Stems A");
+        auto* vocals = find<StemCell>(app, "VOZ A");
+        const auto start = juce::Time::getMillisecondCounter();
+        if (!again) {
+            button->onClick();
+            for (int i = 0; i < 600 && !button->getButtonText().contains(", faltan"); ++i) frames(5);
+            std::cout << "  " << button->getButtonText() << std::endl;
+            snap(app, "stems-separando.png");
+            for (int i = 0; i < 9000 && !vocals->isVisible() && button->getButtonText() != "Separar stems"; ++i) frames(5);
+            std::cout << "  separar: " << (juce::Time::getMillisecondCounter() - start) / 1000 << " s" << std::endl;
+        } else {
+            for (int i = 0; i < 200 && !vocals->isVisible(); ++i) frames(5);
+        }
+        check(vocals->isVisible(), again ? "stems: la segunda vez salen solos" : "stems: separa la canción");
+        vocals->setValue(0.0, juce::sendNotificationSync);
+        find<StemCell>(app, "BAJO A")->setValue(0.4, juce::sendNotificationSync);
+        frames(3);
+        snap(app, "stems.png");
+    }
+    // Qué lleva cada stem: nivel total y parte por debajo de 200 Hz.
+    TrackLoader loader;
+    const auto loaded = loader.decode(song);
+    StemService service(tools, folder.getChildFile("stems"));
+    auto request = std::make_shared<StemService::Request>();
+    std::unique_ptr<vynl::Stems> stems;
+    bool done = false;
+    request->onDone = [&](std::unique_ptr<vynl::Stems> s, const juce::String&) { stems = std::move(s); done = true; };
+    service.request(song, loaded.audio->frames(), request);
+    for (int i = 0; i < 1000 && !done; ++i) run(20);
+    check(stems != nullptr, "stems: se leen");
+    if (stems == nullptr) return;
+    const auto report = [&](const char* name, auto&& at) {
+        double total = 0.0, low = 0.0, state = 0.0, state2 = 0.0;
+        const double k = 1.0 - std::exp(-2.0 * 3.14159265 * 200.0 / loaded.audio->sampleRate);
+        for (std::int64_t i = 0; i < loaded.audio->frames(); ++i) {
+            const double x = at(static_cast<size_t>(i));
+            state += k * (x - state);
+            state2 += k * (state - state2);
+            total += x * x;
+            low += state2 * state2;
+        }
+        std::cout << "  " << name << ": " << juce::String(10.0 * std::log10(total / static_cast<double>(loaded.audio->frames()) + 1e-12), 1)
+                  << " dB, graves " << juce::roundToInt(100.0 * low / (total + 1e-12)) << " %" << std::endl;
+    };
+    const auto stem = [&](size_t s) { return [&, s](size_t i) { return static_cast<double>(stems->data[s][2 * i]) * vynl::Stems::kScale; }; };
+    report("mezcla  ", [&](size_t i) { return static_cast<double>(loaded.audio->left[i]); });
+    report("bateria ", stem(0));
+    report("bajo    ", stem(1));
+    report("voz     ", stem(2));
+    report("melodia ", [&](size_t i) { return static_cast<double>(loaded.audio->left[i]) - stem(0)(i) - stem(1)(i) - stem(2)(i); });
+    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
+}
 }
 
 int main(int argc, char** argv) {
@@ -224,6 +300,7 @@ int main(int argc, char** argv) {
     testRecorder(folder);
     testApp(folder, arguments);
     if (arguments.size() > 2 && juce::SystemStats::getEnvironmentVariable("VYNL_PRUEBA_AUDIO", {}).isNotEmpty()) testAudio(folder, arguments);
+    if (const auto tools = juce::SystemStats::getEnvironmentVariable("VYNL_PRUEBA_STEMS", {}); arguments.size() > 2 && tools.isNotEmpty()) testStems(folder, arguments, tools);
     folder.deleteRecursively();
     return failures == 0 ? 0 : 1;
 }

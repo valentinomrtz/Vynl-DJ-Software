@@ -283,3 +283,51 @@ TEST_CASE("Coste de cada efecto", "[.coste]") {
         WARN(info.name << ": " << 10.0 * seconds << " %");
     }
 }
+
+TEST_CASE("Los stems se quitan y se ponen sin tocar el original") {
+    // Cada stem, un tono distinto; la melodía es lo que sobra.
+    constexpr int frames = 96000;
+    const std::array<double, 4> hz{100.0, 200.0, 400.0, 800.0};
+    const auto wave = [&](std::size_t s, int i) { return 0.2 * std::sin(2.0 * std::numbers::pi * hz[s] * i / kRate); };
+    auto t = std::make_unique<Track>();
+    t->sampleRate = kRate;
+    auto stems = std::make_unique<Stems>();
+    for (int i = 0; i < frames; ++i) {
+        t->left.push_back(static_cast<float>(wave(0, i) + wave(1, i) + wave(2, i) + wave(3, i)));
+        const std::array<std::size_t, 3> stored{0, 1, 3};
+        for (std::size_t k = 0; k < 3; ++k)
+            for (int side = 0; side < 2; ++side)
+                stems->data[k].push_back(static_cast<std::int16_t>(std::lround(wave(stored[k], i) / Stems::kScale)));
+    }
+    t->right = t->left;
+    Engine e(1);
+    e.load(0, std::move(t));
+    render(e, 256);
+    const void* id = e.readDeck(0).track;
+    e.play(0);
+    const auto level = [&](double f) {
+        const auto out = render(e, 9600);
+        double re = 0.0, im = 0.0;
+        for (std::size_t i = 4800; i < 9600; ++i) {
+            const double a = 2.0 * std::numbers::pi * f * static_cast<double>(i) / kRate;
+            re += out[0][i] * std::cos(a);
+            im += out[0][i] * std::sin(a);
+        }
+        return 2.0 * std::hypot(re, im) / 4800.0;
+    };
+    e.setStemLevel(0, Stem::vocals, 0.0f);
+    CHECK_THAT(level(800.0), WithinAbs(0.2, 0.002)); // aún no hay stems
+    auto wrong = std::make_unique<Stems>();
+    CHECK_FALSE(e.attachStems(id, std::move(wrong)));
+    REQUIRE(e.attachStems(id, std::move(stems)));
+    e.seek(0, 0.0);
+    CHECK(level(800.0) < 0.001);
+    CHECK_THAT(level(400.0), WithinAbs(0.2, 0.002));
+    e.seek(0, 0.0);
+    e.setStemLevel(0, Stem::vocals, 1.0f);
+    e.setStemLevel(0, Stem::melody, 0.0f);
+    e.setStemLevel(0, Stem::drums, 0.5f);
+    CHECK(level(400.0) < 0.001);
+    CHECK_THAT(level(100.0), WithinAbs(0.1, 0.002));
+    CHECK_THAT(level(800.0), WithinAbs(0.2, 0.002));
+}

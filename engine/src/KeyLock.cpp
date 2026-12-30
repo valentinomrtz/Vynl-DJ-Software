@@ -34,6 +34,33 @@ StereoSample readTrack(const Track& track, double position) noexcept {
     return {channel(track.left), channel(track.right)};
 }
 
+StereoSample readTrack(const Track& track, double position, const StemLevels& levels) noexcept {
+    auto out = readTrack(track, position);
+    const auto* stems = track.stems();
+    if (stems == nullptr || levels == StemLevels{1.0f, 1.0f, 1.0f, 1.0f}) return out;
+    const float rest = levels[static_cast<std::size_t>(Stem::melody)];
+    out.left *= rest;
+    out.right *= rest;
+    constexpr std::array<Stem, 3> order{Stem::drums, Stem::bass, Stem::vocals};
+    const auto frames = track.frames();
+    const auto index = static_cast<std::int64_t>(std::floor(position));
+    const auto t = static_cast<float>(position - static_cast<double>(index));
+    for (std::size_t s = 0; s < 3; ++s) {
+        const float gain = (levels[static_cast<std::size_t>(order[s])] - rest) * Stems::kScale;
+        if (gain == 0.0f) continue;
+        const auto* data = stems->data[s].data();
+        const auto at = [&](std::int64_t i, int side) noexcept {
+            return i >= 0 && i < frames ? static_cast<float>(data[2 * i + side]) : 0.0f;
+        };
+        const auto channel = [&](int side) noexcept {
+            return hermite(at(index - 1, side), at(index, side), at(index + 1, side), at(index + 2, side), t);
+        };
+        out.left += gain * channel(0);
+        out.right += gain * channel(1);
+    }
+    return out;
+}
+
 void KeyLock::reset(double position) noexcept {
     current_ = incoming_ = position;
     fade_ = wait_ = 0;
@@ -104,18 +131,18 @@ void KeyLock::plan(const Track& track, double nominal, double tempo) noexcept {
     fadeTo(bestMatch(track, nominal + lead), kSpliceFade);
 }
 
-StereoSample KeyLock::next(const Track& track, double nominal, double tempo) noexcept {
+StereoSample KeyLock::next(const Track& track, double nominal, double tempo, const StemLevels& levels) noexcept {
     if (fade_ == 0 && --wait_ <= 0) {
         wait_ = static_cast<int>(kCheckSeconds * outputRate_);
         plan(track, nominal, tempo);
     }
     const double step = track.sampleRate / outputRate_;
-    auto out = readTrack(track, current_);
+    auto out = readTrack(track, current_, levels);
     current_ += step;
     if (fade_ > 0) {
         const float x = 1.0f - static_cast<float>(fade_) / static_cast<float>(fadeLength_);
         const float w = x * x * (3.0f - 2.0f * x);
-        const auto in = readTrack(track, incoming_);
+        const auto in = readTrack(track, incoming_, levels);
         out.left += (in.left - out.left) * w;
         out.right += (in.right - out.right) * w;
         incoming_ += step;

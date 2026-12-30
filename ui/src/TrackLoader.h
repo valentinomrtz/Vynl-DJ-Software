@@ -34,11 +34,10 @@ public:
 
     // El callback llega en el hilo de mensajes.
     void load(const LocalTrack& track, Callback callback);
+    LoadResult decode(const juce::File& file); // en el hilo que llama
     juce::String wildcard() const { return formats_.getWildcardForAllFormats(); }
 
 private:
-    LoadResult decode(const juce::File& file);
-
     juce::AudioFormatManager formats_;
     juce::ThreadPool pool_;
 };

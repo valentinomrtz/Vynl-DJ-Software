@@ -45,6 +45,8 @@ struct Engine::Channel {
     double beatsPerSample = 1.0 / 24000.0; // 120 BPM hasta saber otra cosa
     std::array<std::atomic<bool>, kFxUnits> fxAssign{};
     std::atomic<bool> keyLock{false};
+    std::array<std::atomic<float>, kStems> stems{1.0f, 1.0f, 1.0f, 1.0f};
+    StemLevels stemsNow{1.0f, 1.0f, 1.0f, 1.0f};
     StripSettings settings;
     std::array<const Track*, kMaxTracksAlive> pending{};
     int pendingCount = 0;
@@ -148,6 +150,13 @@ void Engine::setTempo(int deck, double ratio) {
 }
 void Engine::setVolume(int deck, float level) {
     if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->volume, level, 0.0f, 1.0f);
+}
+bool Engine::attachStems(const void* track, std::unique_ptr<const Stems> stems) {
+    const auto found = std::find_if(owned_.begin(), owned_.end(), [track](const auto& t) { return t.get() == track; });
+    return found != owned_.end() && (*found)->attach(std::move(stems));
+}
+void Engine::setStemLevel(int deck, Stem stem, float level) {
+    if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->stems[static_cast<std::size_t>(stem)], level, 0.0f, 1.0f);
 }
 void Engine::setPfl(int deck, bool on) {
     if (validDeck(deck)) channels_[static_cast<std::size_t>(deck)]->pfl.store(on, std::memory_order_relaxed);
@@ -315,7 +324,9 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
             approach(c.volumeNow, c.volume.load(std::memory_order_relaxed), smoothing_);
             approach(c.pflNow, c.pfl.load(std::memory_order_relaxed) ? 1.0f : 0.0f, smoothing_);
 
-            const auto s = c.strip.process(c.deck.next(c.tempoNow, c.lockNow), c.settings);
+            for (std::size_t k = 0; k < c.stemsNow.size(); ++k)
+                approach(c.stemsNow[k], c.stems[k].load(std::memory_order_relaxed), smoothing_);
+            const auto s = c.strip.process(c.deck.next(c.tempoNow, c.lockNow, c.stemsNow), c.settings);
             const float left = s.left * c.volumeNow;
             const float right = s.right * c.volumeNow;
             const float side = index == 0 ? 1.0f - crossfaderNow_ : index == 1 ? crossfaderNow_ : 1.0f;

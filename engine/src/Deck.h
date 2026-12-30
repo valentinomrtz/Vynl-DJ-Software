@@ -21,7 +21,7 @@ public:
     void setLoop(double start, double end) noexcept; // se ignora si es demasiado corto
     void clearLoop() noexcept { looping_ = false; }
 
-    StereoSample next(double tempo, bool keyLock) noexcept;
+    StereoSample next(double tempo, bool keyLock, const StemLevels& levels) noexcept;
 
     const Track* track() const noexcept { return track_; }
     bool uses(const Track* track) const noexcept;
@@ -42,7 +42,7 @@ private:
         bool originalPitch = false; // sonaba con el tono bloqueado
     };
 
-    static StereoSample read(const Voice& voice) noexcept;
+    static StereoSample read(const Voice& voice, const StemLevels& levels) noexcept;
     static float endFade(const Track& track, double position) noexcept;
     void releaseToTail() noexcept;
     void jump(double frame) noexcept;

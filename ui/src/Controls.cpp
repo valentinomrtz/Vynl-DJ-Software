@@ -189,6 +189,51 @@ void Cell::mouseUp(const juce::MouseEvent& e) {
     juce::Button::mouseUp(e);
 }
 
+StemCell::StemCell(const juce::String& label, const juce::String& name, ColourSource colour) : label_(label), colour_(std::move(colour)) {
+    setSliderStyle(juce::Slider::LinearBar);
+    setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    setRange(0.0, 1.0);
+    setValue(1.0, juce::dontSendNotification);
+    setScrollWheelEnabled(false);
+    setWantsKeyboardFocus(false);
+    setTitle(name);
+}
+
+void StemCell::mouseDown(const juce::MouseEvent&) {
+    before_ = getValue();
+    dragging_ = false;
+}
+
+void StemCell::mouseDrag(const juce::MouseEvent& e) {
+    if (!isEnabled() || (!dragging_ && std::abs(e.getDistanceFromDragStartX()) < 8)) return;
+    dragging_ = true;
+    setValue(before_ + static_cast<double>(e.getDistanceFromDragStartX()) / std::max(1, getWidth()), juce::sendNotificationSync);
+}
+
+void StemCell::mouseUp(const juce::MouseEvent&) {
+    if (!isEnabled()) return;
+    if (!dragging_) {
+        if (before_ > 0.0) last_ = before_;
+        setValue(before_ > 0.0 ? 0.0 : last_, juce::sendNotificationSync);
+    } else if (getValue() > 0.0) {
+        last_ = getValue();
+    }
+}
+
+void StemCell::paint(juce::Graphics& g) {
+    const bool on = getValue() > 0.0;
+    g.fillAll(on ? theme::control : theme::cell);
+    auto area = getLocalBounds();
+    const auto bar = area.removeFromBottom(4);
+    g.setColour(theme::gap);
+    g.fillRect(bar);
+    g.setColour(colour_());
+    g.fillRect(bar.withWidth(juce::roundToInt(getValue() * bar.getWidth())));
+    g.setColour(on ? theme::text : theme::faintText);
+    g.setFont(theme::label(12.5f));
+    g.drawText(label_, area, juce::Justification::centred);
+}
+
 void Meter::push(float peak) {
     const float p = meterPosition(peak);
     level_ = std::max(p, level_ - 0.018f);
