@@ -148,7 +148,8 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
         return;
     }
     if (badge_.isNotEmpty()) {
-        auto box = juce::Rectangle<float>(18.0f, 18.0f).withCentre({getButtonText().isEmpty() ? space.getCentreX() : space.getX() + 14.0f, space.getCentreY()});
+        const bool caption = getButtonText().isNotEmpty() && space.getWidth() >= 54.0f; // si no cabe, basta el número
+        auto box = juce::Rectangle<float>(18.0f, 18.0f).withCentre({!caption ? space.getCentreX() : space.getX() + 14.0f, space.getCentreY()});
         g.setFont(theme::strong(12.5f));
         if (badgeColour_) {
             g.setColour(badgeColour_());
@@ -158,6 +159,7 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
             g.setColour(theme::faintText);
         }
         g.drawText(badge_, box, juce::Justification::centred);
+        if (!caption) return;
         g.setColour(ink);
         g.setFont(theme::label(11.5f));
         g.drawText(getButtonText(), space.withTrimmedLeft(27.0f), juce::Justification::centredLeft);

@@ -2,9 +2,10 @@
 
 namespace {
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
+constexpr std::array<double, 4> kBrakes{0.0, 0.5, 1.0, 2.0};
 constexpr std::array<double, 4> kRanges{6.0, 10.0, 16.0, 50.0};
-constexpr std::array<const char*, kFeels> kFeelNames{"Jog al mezclar", "Jog en pausa", "Jog buscando", "Jog en la lista", "Pitch"};
-constexpr std::array<const char*, 4> kGeneralNames{"Recorrido del tempo", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
+constexpr std::array<const char*, kFeels> kFeelNames{"Jog al mezclar", "Jog en pausa", "Jog buscando", "Jog en la lista", "Pitch", "Jog en scratch"};
+constexpr std::array<const char*, 5> kGeneralNames{"Recorrido del tempo", "Frenado al pausar", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
 juce::File folderOr(const juce::PropertiesFile& settings, const char* key, const juce::File& usual) {
     const auto chosen = settings.getValue(key);
     return juce::File::isAbsolutePath(chosen) ? juce::File(chosen) : usual;
@@ -21,6 +22,8 @@ double SettingsComponent::tempoRange(const juce::PropertiesFile& s) {
     const double saved = s.getDoubleValue("tempoRange", 10.0);
     return std::find(kRanges.begin(), kRanges.end(), saved) != kRanges.end() ? saved : 10.0;
 }
+
+double SettingsComponent::brake(const juce::PropertiesFile& s) { return juce::jlimit(0.0, 5.0, s.getDoubleValue("platterBrake")); }
 
 SettingsComponent::SettingsComponent(juce::PropertiesFile& settings, juce::AudioDeviceManager& devices, ControllerMap& map)
     : settings_(settings), devices_(devices), map_(map), diagram_(map) {
@@ -80,6 +83,16 @@ SettingsComponent::SettingsComponent(juce::PropertiesFile& settings, juce::Audio
         };
         addChildComponent(ranges_[i]);
     }
+    for (size_t i = 0; i < brakes_.size(); ++i) {
+        brakes_[i].setButtonText(i == 0 ? juce::String("Al instante") : juce::String(kBrakes[i], i == 1 ? 1 : 0).replace(".", ",") + " s");
+        brakes_[i].setTitle("Frenado " + brakes_[i].getButtonText());
+        brakes_[i].onClick = [this, i] {
+            settings_.setValue("platterBrake", kBrakes[i]);
+            updateGeneral();
+            if (onBrake) onBrake(kBrakes[i]);
+        };
+        addChildComponent(brakes_[i]);
+    }
     music_.setTitle(utf8("Carpeta de música"));
     music_.onClick = [this] { pickFolder("musicFolder", musicFolder(settings_), onMusicFolder); };
     recordings_.setTitle("Carpeta de grabaciones");
@@ -116,6 +129,7 @@ void SettingsComponent::show(Page page) {
     set({&diagram_, &choices_[0], &choices_[1], &lights_, &reset_}, page == controller);
     for (auto& f : feels_) f->setVisible(page == controller);
     for (auto& r : ranges_) r.setVisible(page == general);
+    for (auto& b : brakes_) b.setVisible(page == general);
     set({&music_, &recordings_, &gpu_}, page == general);
     audio_.reset();
     if (page == sound) {
@@ -206,6 +220,7 @@ void SettingsComponent::pickFolder(const char* key, const juce::File& now, std::
 void SettingsComponent::updateGeneral() {
     const double range = tempoRange(settings_);
     for (size_t i = 0; i < ranges_.size(); ++i) ranges_[i].setToggleState(kRanges[i] == range, juce::dontSendNotification);
+    for (size_t i = 0; i < brakes_.size(); ++i) brakes_[i].setToggleState(kBrakes[i] == brake(settings_), juce::dontSendNotification);
     music_.setButtonText(musicFolder(settings_).getFullPathName());
     recordings_.setButtonText(recordingsFolder(settings_).getFullPathName());
     gpu_.setButtonText(gpu_.getToggleState() ? utf8("Sí (al volver a abrir)") : "No (al volver a abrir)");
@@ -281,12 +296,12 @@ void SettingsComponent::resized() {
             auto row = area.removeFromTop(44);
             area.removeFromTop(10);
             generalLabels_[i] = row.removeFromLeft(250);
-            if (i == 0)
-                for (auto& r : ranges_) {
+            if (i < 2)
+                for (auto& r : i == 0 ? ranges_ : brakes_) {
                     r.setBounds(row.removeFromLeft(90));
                     row.removeFromLeft(1);
                 }
-            else (i == 1 ? music_ : i == 2 ? recordings_ : gpu_).setBounds(row);
+            else (i == 2 ? music_ : i == 3 ? recordings_ : gpu_).setBounds(row);
         }
     }
 }

@@ -10,10 +10,10 @@ VYNL la detecta al abrirse o al conectarla. En Windows 11 su driver se instala s
 | Play, Cue, Sync | Lo mismo que en pantalla | |
 | Jog, sonando | Adelanta o atrasa la mezcla | Recorre la lista |
 | Jog, en pausa | Mueve la canción | Recorre la lista |
-| Scratch | El jog pasa a buscar por la canción; otra vez, vuelve | |
+| Scratch | Activa o quita el scratch con el jog | El jog busca rápido por la canción |
 | Pitch | Tempo, 0,05 % por paso | 0,5 % por paso |
-| Pitch bend - / + | Frena o acelera mientras se mantiene | |
-| Atrás / adelante | Salta 4 golpes | |
+| Pitch bend - / + | Frena o acelera mientras se mantiene | Censura / slip |
+| Atrás / adelante | Salta 4 golpes | Salta 16 golpes |
 | 1-4 | Bucle de 1, 2, 4 u 8 golpes | Quitan o ponen un stem |
 | Shift + 1-4 (5-8) | Hot cues 1-4 | Hot cues 5-8 |
 | Master tempo | Bloquear tono | |
@@ -30,7 +30,8 @@ sensibilidad de los jogs y del pitch. «Probar luces» las enciende todas dos se
 
 El Shift de cada deck no envía nada: el propio aparato cambia 1-4 por 5-8 y muestra sus luces.
 
-**Límites:** el botón Scratch todavía no hace scratch, solo búsqueda.
+**Límites:** el jog no nota si lo tocas, solo si gira. El plato se suelta 80 ms después del último
+movimiento, así que no se puede parar la canción dejando la mano quieta. En la onda de la pantalla sí.
 
 Los códigos MIDI salen del [mapeo publicado por Mixxx](https://github.com/mixxxdj/mixxx/tree/main/res/controllers)
 y están en `ui/src/HerculesMp3e2.cpp`. Al conectar, `B0 7F 7F` pide la posición de todos los mandos; la

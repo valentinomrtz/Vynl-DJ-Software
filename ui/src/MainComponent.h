@@ -87,7 +87,8 @@ private:
     ControllerMap map_;
     SettingsComponent panel_;
     std::map<int, Binding> pressed_; // al soltar se deshace lo que se pulsó, aunque haya cambiado el reparto
-    bool layer_ = false, jogSearch_ = false;
+    enum class JogMode { mix, scratch, search } jogMode_ = JogMode::mix;
+    bool layer_ = false;
     double jogRows_ = 0.0; // giro acumulado al recorrer la lista
     juce::uint32 lightsUntil_ = 0; // probando las luces
     juce::OpenGLContext gpu_; // dibuja la ventana con la tarjeta gráfica

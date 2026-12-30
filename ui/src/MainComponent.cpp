@@ -50,6 +50,9 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
         deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
         const auto key = "keyLock" + juce::String(i);
         deck->setKeyLock(settings_.getBoolValue(key));
+        const auto quantize = "quantize" + juce::String(i);
+        deck->setQuantize(settings_.getBoolValue(quantize, true));
+        deck->onQuantize = [this, quantize](bool on) { settings_.setValue(quantize, on); };
         deck->onKeyLock = [this, key](bool on) { settings_.setValue(key, on); };
         addAndMakeVisible(deck);
     }
@@ -79,6 +82,9 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     panel_.onTestLights = [this] { lightsUntil_ = juce::Time::getMillisecondCounter() + 2000; };
     panel_.onTempoRange = [this](double percent) { for (auto* deck : decks_) deck->setTempoRange(percent); };
     panel_.onMusicFolder = [this](const juce::File& folder) { sources_.setMusic(folder); };
+    panel_.onBrake = [this](double seconds) { for (int i = 0; i < kDecks; ++i) engine_.setPlatter(i, 0.0, seconds); };
+    panel_.onBrake(SettingsComponent::brake(settings_));
+    engine_.setLimiter(true);
     panel_.onTempoRange(SettingsComponent::tempoRange(settings_));
     record_.setTitle("Grabar");
     record_.setFillWhenOn([] { return theme::error; });
@@ -131,7 +137,8 @@ void MainComponent::openAudio() {
 void MainComponent::connectController() {
     hercules_.onConnection = [this](bool connected, const juce::String& error) {
         for (const auto& [note, binding] : std::exchange(pressed_, {})) run(binding, false); // nada se queda pulsado si se tira del cable
-        layer_ = jogSearch_ = false;
+        layer_ = false;
+        jogMode_ = JogMode::mix;
         panel_.setConnected(connected);
         notice(error.isNotEmpty() ? error : connected ? "Hercules MP3 e2 conectada" : "Hercules MP3 e2 desconectada", error.isNotEmpty());
     };
@@ -164,7 +171,9 @@ void MainComponent::connectController() {
                 sources_.moveSelection(rows);
                 jogRows_ -= rows;
             }
-        } else if (jogSearch_) {
+        } else if (jogMode_ == JogMode::scratch) { // 128 pasos por vuelta: como un vinilo a 33
+            deck.scratch(0.014 * map_.feel(Feel::jogScratch) * steps);
+        } else if (jogMode_ == JogMode::search) {
             deck.skip(0.05 * map_.feel(Feel::jogSearch) * steps);
         } else if (deck.state().playing) {
             deck.jog(0.001 * map_.feel(Feel::jogMix) * steps);
@@ -184,13 +193,15 @@ void MainComponent::run(const Binding& b, bool down) {
     // Los que también hacen algo al soltar.
     if (b.command == C::cue) return deck.cue(down);
     if (b.command == C::bendDown || b.command == C::bendUp) return deck.bend(!down ? 0 : b.command == C::bendUp ? 1 : -1);
+    if (b.command == C::censor) return deck.censor(down);
+    if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hotCue(from(b.command, C::hotCue1), down);
+    if (b.command >= C::roll8 && b.command <= C::roll1) return deck.roll(0.125 * (1 << from(b.command, C::roll8)), down);
     if (b.command == C::layer) {
         layer_ = down;
         return;
     }
     if (!down) return;
     if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loop(1 << from(b.command, C::loop1));
-    if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hotCue(from(b.command, C::hotCue1));
     if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.toggleStem(from(b.command, C::stemDrums));
     if (b.command >= C::fx11 && b.command <= C::fx23) {
         const int place = static_cast<int>(from(b.command, C::fx11));
@@ -210,7 +221,19 @@ void MainComponent::run(const Binding& b, bool down) {
         case C::listDown: return sources_.moveSelection(1);
         case C::folderOut: return sources_.folderOut();
         case C::folderIn: return sources_.folderIn();
-        case C::jogSearch: jogSearch_ = !jogSearch_; return;
+        case C::beatsBack16: return deck.jumpBeats(-16);
+        case C::beatsForward16: return deck.jumpBeats(16);
+        case C::slip: return deck.toggleSlip();
+        case C::quantize: return deck.toggleQuantize();
+        case C::reverse: return deck.toggleReverse();
+        case C::loopIn: return deck.loopEdge(false);
+        case C::loopOut: return deck.loopEdge(true);
+        case C::loopHalf: return deck.scaleLoop(0.5);
+        case C::loopDouble: return deck.scaleLoop(2.0);
+        case C::loopBack: return deck.moveLoop(-1);
+        case C::loopForward: return deck.moveLoop(1);
+        case C::jogScratch: jogMode_ = jogMode_ == JogMode::scratch ? JogMode::mix : JogMode::scratch; return;
+        case C::jogSearch: jogMode_ = jogMode_ == JogMode::search ? JogMode::mix : JogMode::search; return;
         case C::record: return toggleRecording();
         default: return;
     }
@@ -235,7 +258,7 @@ void MainComponent::turn(const Binding& b, float position) {
 bool MainComponent::lit(const Binding& b) const {
     using C = Command;
     const auto& deck = *decks_[b.deck];
-    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loopBeats() == 1 << from(b.command, C::loop1);
+    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loops(1 << from(b.command, C::loop1));
     if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hasHotCue(from(b.command, C::hotCue1));
     if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.stemOn(from(b.command, C::stemDrums));
     if (b.command >= C::fx11 && b.command <= C::fx23) {
@@ -249,7 +272,13 @@ bool MainComponent::lit(const Binding& b) const {
         case C::headphones: return mixer_.headphones(b.deck);
         case C::fxAssign1: return fx_.assigned(0, b.deck);
         case C::fxAssign2: return fx_.assigned(1, b.deck);
-        case C::jogSearch: return jogSearch_;
+        case C::slip: return deck.state().slip;
+        case C::quantize: return deck.quantized();
+        case C::reverse: return deck.state().reverse;
+        case C::loopIn: return deck.loopOpen();
+        case C::loopOut: return deck.state().looping;
+        case C::jogScratch: return jogMode_ == JogMode::scratch;
+        case C::jogSearch: return jogMode_ == JogMode::search;
         case C::layer: return layer_;
         case C::record: return recorder_.active();
         default: return false;

@@ -13,7 +13,9 @@ enum class Command {
     hotCue1, hotCue2, hotCue3, hotCue4, hotCue5, hotCue6, hotCue7, hotCue8,
     stemDrums, stemBass, stemMelody, stemVocals, fxAssign1, fxAssign2,
     fx11, fx12, fx13, fx21, fx22, fx23,
-    listUp, listDown, folderOut, folderIn, jogSearch, layer, record,
+    slip, quantize, reverse, censor, loopIn, loopOut, loopHalf, loopDouble, loopBack, loopForward,
+    roll8, roll4, roll2, roll1, beatsBack16, beatsForward16,
+    listUp, listDown, folderOut, folderIn, jogScratch, jogSearch, layer, record,
     // Mandos con recorrido
     volume, high, mid, low, gain, filter, fxMix1, fxMix2, crossfader
 };
@@ -36,8 +38,8 @@ struct Binding {
 };
 juce::String describe(const Binding& binding);
 
-enum class Feel { jogMix, jogPaused, jogSearch, jogList, pitch };
-constexpr int kFeels = 5;
+enum class Feel { jogMix, jogPaused, jogSearch, jogList, pitch, jogScratch }; // se guardan en este orden
+constexpr int kFeels = 6;
 
 class ControllerMap {
 public:
@@ -61,5 +63,5 @@ private:
 
     juce::PropertiesFile& settings_;
     std::map<Key, Binding> changes_;
-    std::array<double, kFeels> feel_{1.0, 1.0, 1.0, 1.0, 1.0};
+    std::array<double, kFeels> feel_{1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
 };

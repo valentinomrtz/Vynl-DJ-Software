@@ -96,6 +96,8 @@ prototipo sea idéntica.
 - Las canciones se arrastran de la lista a un deck, que se ilumina al pasar por encima. Con el dedo se
   cogen moviéndolas de lado, porque en vertical se desplaza la lista.
 - «Archivos» muestra las carpetas de `Documentos/DJ` (ajuste `musicFolder`). Se busca dentro de la elegida.
+- La fila de 8 botones de cada deck cambia de función con CUES, LOOP, ROLL, SALTO y STEMS. Al lado, SLIP,
+  CUANT (cuantizar) y REV (marcha atrás). Con slip, una línea verde marca por dónde seguiría la canción.
 - «Ajustes» ocupa la pantalla bajo la barra superior, sin parar la música: controladora, sonido y general.
 - En táctil, **la forma de onda es el jog**: arrastrar mueve, pellizcar amplía.
 - Local, SoundCloud y Spotify son secciones separadas: las condiciones de Spotify prohíben

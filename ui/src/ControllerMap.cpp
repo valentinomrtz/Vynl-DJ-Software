@@ -19,6 +19,12 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::bendUp, "acelerar", "Acelerar", "Reproducir", true, false},
         {C::beatsBack, "atras4", "Atrás 4 golpes", "Reproducir", true, false},
         {C::beatsForward, "adelante4", "Adelante 4 golpes", "Reproducir", true, false},
+        {C::beatsBack16, "atras16", "Atrás 16 golpes", "Reproducir", true, false},
+        {C::beatsForward16, "adelante16", "Adelante 16 golpes", "Reproducir", true, false},
+        {C::reverse, "reversa", "Marcha atrás", "Reproducir", true, false},
+        {C::censor, "censura", "Censura (mantener)", "Reproducir", true, false},
+        {C::slip, "slip", "Slip", "Reproducir", true, false},
+        {C::quantize, "cuantizar", "Cuantizar", "Reproducir", true, false},
         {C::headphones, "cascos", "Auriculares", "Reproducir", true, false},
         {C::load, "cargar", "Cargar la elegida", "Reproducir", true, false},
         {C::loop1, "bucle1", "Bucle de 1", "Bucles", true, false},
@@ -26,6 +32,16 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::loop4, "bucle4", "Bucle de 4", "Bucles", true, false},
         {C::loop8, "bucle8", "Bucle de 8", "Bucles", true, false},
         {C::loop16, "bucle16", "Bucle de 16", "Bucles", true, false},
+        {C::loopIn, "entrada", "Entrada del bucle", "Bucles", true, false},
+        {C::loopOut, "salida", "Salida del bucle", "Bucles", true, false},
+        {C::loopHalf, "mitad", "Bucle a la mitad", "Bucles", true, false},
+        {C::loopDouble, "doble", "Bucle al doble", "Bucles", true, false},
+        {C::loopBack, "bucleatras", "Mover bucle atrás", "Bucles", true, false},
+        {C::loopForward, "bucleadelante", "Mover bucle adelante", "Bucles", true, false},
+        {C::roll8, "roll8", "Roll de 1/8", "Loop roll (mantener)", true, false},
+        {C::roll4, "roll4", "Roll de 1/4", "Loop roll (mantener)", true, false},
+        {C::roll2, "roll2", "Roll de 1/2", "Loop roll (mantener)", true, false},
+        {C::roll1, "roll1", "Roll de 1", "Loop roll (mantener)", true, false},
         {C::hotCue1, "hot1", "Hot cue 1", "Hot cues", true, false},
         {C::hotCue2, "hot2", "Hot cue 2", "Hot cues", true, false},
         {C::hotCue3, "hot3", "Hot cue 3", "Hot cues", true, false},
@@ -50,6 +66,7 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::listDown, "abajo", "Bajar en la lista", "Biblioteca", false, false},
         {C::folderOut, "salir", "Ir a carpetas y salir", "Biblioteca", false, false},
         {C::folderIn, "entrar", "Entrar en la carpeta", "Biblioteca", false, false},
+        {C::jogScratch, "scratch", "Scratch con el jog", "General", false, false},
         {C::jogSearch, "buscar", "Buscar con el jog", "General", false, false},
         {C::layer, "capa", "Segunda función", "General", false, false},
         {C::record, "grabar", "Grabar", "General", false, false},
@@ -83,7 +100,8 @@ const std::map<ControllerMap::Key, Binding>& ControllerMap::initial() {
             {0x05, C::hotCue1}, {0x06, C::hotCue2}, {0x07, C::hotCue3}, {0x08, C::hotCue4},
             {0x0A, C::bendDown}, {0x0B, C::bendUp}, {0x0C, C::beatsBack}, {0x0D, C::beatsForward},
             {0x0E, C::cue}, {0x0F, C::play}, {0x10, C::headphones}, {0x11, C::load}, {0x12, C::sync}, {0x13, C::keyLock}}};
-        const std::array<std::pair<int, Command>, 8> second{{
+        const std::array<std::pair<int, Command>, 12> second{{
+            {0x0A, C::censor}, {0x0B, C::slip}, {0x0C, C::beatsBack16}, {0x0D, C::beatsForward16},
             {0x01, C::stemDrums}, {0x02, C::stemBass}, {0x03, C::stemMelody}, {0x04, C::stemVocals},
             {0x05, C::hotCue5}, {0x06, C::hotCue6}, {0x07, C::hotCue7}, {0x08, C::hotCue8}}};
         const std::array<std::pair<int, Command>, 4> knobs{{{0x34, C::volume}, {0x35, C::high}, {0x36, C::mid}, {0x37, C::low}}};
@@ -96,7 +114,8 @@ const std::map<ControllerMap::Key, Binding>& ControllerMap::initial() {
         m[{0x2A, 0}] = {C::listDown, 0};
         m[{0x2B, 0}] = {C::folderIn, 0};
         m[{0x2C, 0}] = {C::folderOut, 0};
-        m[{0x2D, 0}] = {C::jogSearch, 0};
+        m[{0x2D, 0}] = {C::jogScratch, 0};
+        m[{0x2D, 1}] = {C::jogSearch, 0};
         m[{0x2E, 0}] = {C::layer, 0};
         m[{0x38, 0}] = {C::crossfader, 0};
         return m;

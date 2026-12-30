@@ -193,6 +193,47 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
                 check(moved > 2000.0 && moved < 2500.0, "hercules: el jog mueve la canción parada");
             }
         }
+        { // pads y modos
+            const auto click = [&](const char* title) { find<Cell>(app, title)->onClick(); frames(3); };
+            const auto hold = [&](const juce::String& title, bool down) { find<Cell>(app, title)->onHold(down); frames(3); };
+            click("Slip A");
+            check(find<Cell>(app, "Slip A")->getToggleState(), "pads: slip");
+            click("Slip A");
+            const bool quantized = find<Cell>(app, "Cuantizar A")->getToggleState();
+            click("Cuantizar A");
+            check(quantized && !settings.getBoolValue("quantize0", true), "pads: cuantizar viene puesto y se recuerda");
+            click("Cuantizar A");
+            click("Pads LOOP A");
+            check(!find<Cell>(app, "Hot cue 1 A")->isVisible() && find<Cell>(app, "Loop IN A")->isVisible(), "pads: cambian de modo");
+            if (arguments.size() > 1) {
+                auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+                hold("Loop 1/2 A", true);
+                hold("Loop 1/2 A", false);
+                check(deck->loops(0.5), "pads: bucle de medio golpe");
+                hold(juce::String::fromUTF8("Loop × 2 A"), true);
+                check(deck->loops(1.0) && find<Cell>(app, "Bucle de 1 A")->getToggleState(), "pads: doblar el bucle");
+                const double start = deck->state().loopStart;
+                hold("Loop Mover + A", true);
+                check(deck->loops(1.0) && deck->state().loopStart > start, "pads: mover el bucle");
+                snap(app, "pads-loop.png");
+                deck->loop(1);
+                frames(3);
+                check(!deck->state().looping, "pads: el mismo largo lo quita");
+                click("Pads SALTO A");
+                const double before = deck->state().position;
+                hold("Salto +4 A", true);
+                const double jumped = deck->state().position - before;
+                hold("Salto -4 A", true);
+                check(jumped > 0.0 && std::abs(deck->state().position - before) < 0.01, "pads: saltar golpes y volver");
+                snap(app, "pads-salto.png");
+            }
+            click("Pads ROLL A");
+            app.setSize(1000, 600);
+            frames(2);
+            snap(app, "pads-1000.png");
+            app.setSize(1280, 800);
+            click("Pads CUES A");
+        }
         { // ajustes
             const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
             find<Cell>(app, "Abrir ajustes")->onClick();
@@ -214,7 +255,7 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
                 ControllerMap again(settings);
                 check(again.at(0x2D, 0) == Binding{Command::fx11, 0} && again.at(0x35, 0) == Binding{Command::filter, 1}
                           && std::abs(again.feel(Feel::jogMix) - 0.4) < 1e-6 && again.changed(0x2D) && !again.changed(0x2E), "ajustes: el reparto se recuerda");
-                again.set(0x2D, 0, {Command::jogSearch, 0});
+                again.set(0x2D, 0, {Command::jogScratch, 0});
                 check(!again.changed(0x2D), "ajustes: volver a lo inicial no cuenta como cambio");
                 again.reset();
                 check(ControllerMap(settings).at(0x35, 0) == Binding{Command::high, 0}, "ajustes: restaurar");
@@ -301,6 +342,22 @@ void testAudio(const juce::File& folder, const juce::StringArray& arguments) {
         frames(20);
         press("Sync B");
         press("Play B");
+        { // scratch con los mensajes de la Hercules
+            auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+            const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
+            frames(25);
+            send(0x90, 0x2D, 127);
+            send(0x90, 0x2D, 0);
+            const double before = deck->state().position;
+            for (int i = 0; i < 40; ++i) { send(0xB0, 0x30, 127); send(0xB0, 0x30, 127); frames(1); }
+            check(deck->state().scratching && deck->state().position < before - 20000.0, "audio: el jog hace scratch hacia atrás");
+            frames(15);
+            const double released = deck->state().position;
+            frames(15);
+            check(!deck->state().scratching && deck->state().playing && deck->state().position > released + 5000.0, "audio: al soltarlo sigue sonando");
+            send(0x90, 0x2D, 127);
+            send(0x90, 0x2D, 0);
+        }
         auto* record = find<Cell>(app, "Grabar");
         record->onClick();
         check(record->getToggleState(), "audio: empieza a grabar");
@@ -347,6 +404,7 @@ void testStems(const juce::File& folder, const juce::StringArray& arguments, con
         frames(200);
         auto* button = find<Cell>(app, "Stems A");
         auto* vocals = find<StemCell>(app, "VOZ A");
+        find<Cell>(app, "Pads STEMS A")->onClick();
         const auto start = juce::Time::getMillisecondCounter();
         if (!again) {
             button->onClick();

@@ -177,6 +177,10 @@ void WaveformView::paint(juce::Graphics& g) {
         g.setFont(theme::strong(11.0f));
         g.drawText(juce::String(i + 1), flag, juce::Justification::centred);
     }
+    if (state_.slipPosition >= 0.0) { // por dónde sigue la canción mientras tanto
+        g.setColour(theme::play);
+        g.fillRect(toX(state_.slipPosition) - 1.0f, 0.0f, 2.0f, height);
+    }
     const float head = toX(state_.position);
     g.setColour(theme::gap);
     g.fillRect(head - 2.0f, 0.0f, 4.0f, height);
@@ -197,13 +201,24 @@ void WaveformView::zoom(double factor) {
 }
 
 void WaveformView::mouseDown(const juce::MouseEvent& e) {
-    dragStart_ = state_.position;
-    if (mode_ == Mode::overview) requestSeek(e.position.x * framesPerPixel());
+    if (mode_ == Mode::overview) return requestSeek(e.position.x * framesPerPixel());
+    if (track_ == nullptr || finger_ >= 0) return;
+    finger_ = e.source.getIndex();
+    dragX_ = e.position.x;
+    if (onTouch) onTouch(true);
 }
 
 void WaveformView::mouseDrag(const juce::MouseEvent& e) {
-    if (mode_ == Mode::overview) requestSeek(e.position.x * framesPerPixel());
-    else requestSeek(dragStart_ - e.getOffsetFromDragStart().x * framesPerPixel());
+    if (mode_ == Mode::overview) return requestSeek(e.position.x * framesPerPixel());
+    if (e.source.getIndex() != finger_) return;
+    if (onScratch) onScratch((dragX_ - e.position.x) * framesPerPixel());
+    dragX_ = e.position.x;
+}
+
+void WaveformView::mouseUp(const juce::MouseEvent& e) {
+    if (e.source.getIndex() != finger_) return;
+    finger_ = -1;
+    if (onTouch) onTouch(false);
 }
 
 void WaveformView::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) {

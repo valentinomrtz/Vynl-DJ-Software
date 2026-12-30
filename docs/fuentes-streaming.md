@@ -104,6 +104,11 @@ No hay excepción para apps de DJ. Las integraciones existentes solo se explican
 
 Existen clientes de ingeniería inversa como [librespot](https://github.com/librespot-org/librespot). Sus propios README avisan de que conectarse así «*is probably forbidden*» por Spotify **[2ª]**. Las [User Guidelines](https://www.spotify.com/us/legal/user-guidelines/) prohíben la ingeniería inversa, copiar o grabar el contenido y eludir sus protecciones, y prevén suspender la cuenta. En la UE y España, eludir medidas tecnológicas de protección puede tener además consecuencias legales propias; habría que consultarlo con un abogado. **Recomendación: descartarlas**, también en uso privado, porque ponen en riesgo la cuenta y cualquier acuerdo futuro.
 
+[SpotAPI](https://github.com/Aran404/SpotAPI) (revisado el 30-12-2026; GPL-3.0, Python, activo): usa la API privada de la web
+de Spotify. Busca, lee playlists y controla un reproductor ya abierto. Su README dice que «*does not stream, download or
+decrypt tracks*»: no da audio, así que no sirve para un deck. Buscar y leer playlists ya lo hace VYNL con la API oficial.
+Para las playlists privadas pide la sesión del usuario (cookie). **Descartado.**
+
 ## 3. SoundCloud
 
 ### 3.1 Cómo lo hacen los programas existentes

@@ -23,10 +23,25 @@ public:
     void cue(bool down);
     void sync();
     void loop(int beats);
-    void hotCue(size_t index);
+    void hotCue(size_t index, bool down = true);
+    enum class PadMode { cues, loop, roll, jump, stems };
+    void setPadMode(PadMode mode);
+    void roll(double beats, bool down);
+    void loopEdge(bool out);
+    void scaleLoop(double factor) { engine_.scaleLoop(deck_, factor); }
+    void moveLoop(int direction); // un bucle entero
+    void toggleSlip() { engine_.setSlip(deck_, !state_.slip); }
+    void toggleReverse() { engine_.setReverse(deck_, !state_.reverse); }
+    void censor(bool down) { engine_.censor(deck_, down); }
+    void toggleQuantize();
+    void setQuantize(bool on);
+    bool quantized() const { return quantize_.getToggleState(); }
+    void scratch(double seconds);
     void clearHotCue(size_t index);
     bool hasHotCue(size_t index) const { return track_ != nullptr && marks_.hotCues[index] >= 0.0; }
-    int loopBeats() const { return state_.looping ? loopBeats_ : 0; }
+    double loopBeats() const { return state_.looping && marks_.framesPerBeat > 0.0 ? (state_.loopEnd - state_.loopStart) / marks_.framesPerBeat : 0.0; }
+    bool loops(double beats) const { return std::abs(loopBeats() - beats) < 0.01; }
+    bool loopOpen() const { return loopOpen_; }
     bool stemOn(size_t index) const { return stemsReady_ && stemCells_[index]->getValue() > 0.0; }
     void setTempoRange(double percent);
     void nudgeTempo(double percent) { tempo_.setValue(tempo_.getValue() + percent, juce::sendNotificationSync); }
@@ -44,7 +59,7 @@ public:
 
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void()> onTrackChanged;
-    std::function<void(bool)> onKeyLock;
+    std::function<void(bool)> onKeyLock, onQuantize;
     void setKeyLock(bool on);
 
     void resized() override;
@@ -68,6 +83,8 @@ private:
     void advanceJog();
     void saveHotCues();
     void updateCells();
+    void updatePads();
+    void pad(size_t index, bool down);
     void requestStems();
     void stemButton();
     void showStems(const juce::String& text);
@@ -95,7 +112,8 @@ private:
     unsigned rejectedSeen_ = 0;
     vynl::DeckState state_;
     WaveMarks marks_;
-    int loopBeats_ = 0;
+    bool loopOpen_ = false; // marcada la entrada, falta la salida
+    PadMode padMode_ = PadMode::cues;
     // Empujón del jog: segundos de canción que faltan por ganar o perder.
     double jogDebt_ = 0.0, jogBend_ = 0.0, heldBend_ = 0.0;
     juce::uint32 jogTime_ = 0;
@@ -111,7 +129,9 @@ private:
     WaveformView detail_, overview_;
     Cell play_, cue_, sync_, keyLock_;
     std::array<Cell, 5> loops_;
-    std::array<Cell, 8> hotCues_;
+    std::array<Cell, 8> hotCues_, pads_;
+    std::array<Cell, 5> modes_;
+    Cell slip_{"SLIP"}, quantize_{"CUANT"}, reverse_{"REV"};
     Fader tempo_;
     Cell stemButton_;
     std::array<std::unique_ptr<StemCell>, vynl::kStems> stemCells_;

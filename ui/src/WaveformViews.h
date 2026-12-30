@@ -12,13 +12,15 @@ struct WaveMarks {
 };
 
 // Forma de onda por bandas. En modo vista general se ve entera y tocar salta a ese punto;
-// en modo detalle el cabezal queda centrado, arrastrar mueve el track y la rueda amplía.
+// en modo detalle el cabezal queda centrado, arrastrar es hacer scratch y la rueda amplía.
 class WaveformView : public juce::Component {
 public:
     enum class Mode { overview, detail };
     WaveformView(Mode mode, int deck);
 
-    std::function<void(double frame)> onSeek;
+    std::function<void(double frame)> onSeek;      // vista general
+    std::function<void(bool down)> onTouch;        // detalle: la mano en el plato...
+    std::function<void(double frames)> onScratch;  // ...y cuánto lo mueve
 
     void setTrack(std::shared_ptr<const LoadedTrack> track);
     void setMarks(const WaveMarks& marks);
@@ -30,6 +32,7 @@ public:
     void lookAndFeelChanged() override { tiles_.clear(); }
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
     void mouseMagnify(const juce::MouseEvent& e, float scale) override;
 
@@ -49,7 +52,8 @@ private:
     WaveMarks marks_;
     vynl::DeckState state_;
     double zoom_ = 256.0; // frames por píxel en modo detalle
-    double dragStart_ = 0.0;
+    float dragX_ = 0.0f;
+    int finger_ = -1; // el que mueve la onda; el segundo solo amplía
     // La onda se dibuja una vez por tramos y después solo se desplaza.
     std::map<std::int64_t, Tile> tiles_;
     std::array<float, 3> levels_{1.0f, 1.0f, 1.0f};

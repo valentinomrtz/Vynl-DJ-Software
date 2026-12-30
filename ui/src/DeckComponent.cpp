@@ -47,10 +47,30 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     }
     for (size_t i = 0; i < hotCues_.size(); ++i) {
         hotCues_[i].setTitle("Hot cue " + juce::String(i + 1) + letter);
-        hotCues_[i].onClick = [this, i] { hotCue(i); };
+        hotCues_[i].onHold = [this, i](bool down) { hotCue(i, down); };
         hotCues_[i].onSecondary = [this, i] { clearHotCue(i); };
         addAndMakeVisible(hotCues_[i]);
+        pads_[i].onHold = [this, i](bool down) { pad(i, down); };
+        pads_[i].setFillWhenOn([] { return theme::play; });
+        addChildComponent(pads_[i]);
     }
+    const char* modeNames[] = {"CUES", "LOOP", "ROLL", "SALTO", "STEMS"};
+    for (size_t i = 0; i < modes_.size(); ++i) {
+        modes_[i].setButtonText(modeNames[i]);
+        modes_[i].setTitle("Pads " + juce::String(modeNames[i]) + letter);
+        modes_[i].onClick = [this, i] { setPadMode(static_cast<PadMode>(i)); };
+        addAndMakeVisible(modes_[i]);
+    }
+    slip_.setTitle("Slip" + letter);
+    slip_.setFillWhenOn([] { return theme::play; });
+    slip_.onClick = [this] { toggleSlip(); };
+    quantize_.setTitle("Cuantizar" + letter);
+    quantize_.setFillWhenOn([index = static_cast<size_t>(deck_) % 2] { return theme::decks[index].main; });
+    quantize_.onClick = [this] { toggleQuantize(); };
+    reverse_.setTitle(utf8("Marcha atrás") + letter);
+    reverse_.setFillWhenOn([] { return theme::cue; });
+    reverse_.onClick = [this] { toggleReverse(); };
+    for (auto* c : {&slip_, &quantize_, &reverse_}) addAndMakeVisible(c);
     const char* names[] = {"BATERÍA", "BAJO", "MELODÍA", "VOZ"};
     for (size_t s = 0; s < stemCells_.size(); ++s) {
         stemCells_[s] = std::make_unique<StemCell>(utf8(names[s]), utf8(names[s]) + letter, [index = static_cast<size_t>(deck_) % 2] { return theme::decks[index].main; });
@@ -59,7 +79,7 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     }
     stemButton_.setTitle("Stems" + letter);
     stemButton_.onClick = [this] { stemButton(); };
-    addAndMakeVisible(stemButton_);
+    addChildComponent(stemButton_);
     showStems("Separar stems");
     tempo_.setInverted(); // hacia abajo, más rápido, como en platos y controladoras
     tempo_.onValueChange = [this] {
@@ -67,10 +87,13 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
         repaint(tempoText_);
         repaint(header_);
     };
-    detail_.onSeek = overview_.onSeek = [this](double frame) { engine_.seek(deck_, frame); };
+    overview_.onSeek = [this](double frame) { engine_.seek(deck_, frame); };
+    detail_.onTouch = [this](bool down) { engine_.touch(deck_, down && audioRunning_); };
+    detail_.onScratch = [this](double frames) { scratch(frames / track_->sampleRate); };
     for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &keyLock_, &tempo_})
         addAndMakeVisible(c);
     updateCells();
+    setPadMode(PadMode::cues);
 }
 
 void DeckComponent::applyTempo() {
@@ -88,7 +111,7 @@ void DeckComponent::bend(int direction) {
 }
 
 void DeckComponent::jog(double seconds) {
-    if (!state_.playing) return skip(seconds);
+    if (!state_.playing) return scratch(seconds); // en pausa se oye por dónde se va
     jogDebt_ = juce::jlimit(-0.06, 0.06, jogDebt_ + seconds);
 }
 
@@ -113,8 +136,19 @@ void DeckComponent::skip(double seconds) {
     engine_.seek(deck_, seekTarget_);
 }
 
-void DeckComponent::jumpBeats(int beats) {
-    if (track_ != nullptr && marks_.framesPerBeat > 0.0) skip(beats * marks_.framesPerBeat / track_->sampleRate);
+void DeckComponent::scratch(double seconds) {
+    if (track_ == nullptr) return;
+    if (!audioRunning_) return skip(seconds); // sin audio el plato no gira
+    engine_.scratch(deck_, seconds * track_->sampleRate);
+}
+
+void DeckComponent::jumpBeats(int beats) { engine_.jumpBeats(deck_, beats); }
+
+void DeckComponent::setQuantize(bool on) { quantize_.setToggleState(on, juce::dontSendNotification); }
+
+void DeckComponent::toggleQuantize() {
+    setQuantize(!quantized());
+    if (onQuantize) onQuantize(quantized());
 }
 
 void DeckComponent::toggleKeyLock() {
@@ -171,7 +205,7 @@ void DeckComponent::confirmLoad() {
     }
     if (state_.track != pendingId_) return;
     track_ = std::move(pendingTrack_);
-    loopBeats_ = 0;
+    loopOpen_ = false;
 
     const auto& meta = track_->meta;
     const auto toFrame = [this](double ms) { return ms * track_->sampleRate / 1000.0; };
@@ -203,8 +237,8 @@ void DeckComponent::showStems(const juce::String& text) {
     const bool usable = stems_.available() || stemsReady_ || stemRequest_ != nullptr;
     stemButton_.setButtonText(usable ? text : utf8("Stems no disponibles: falta la carpeta «stems»"));
     stemButton_.setEnabled(usable && track_ != nullptr);
-    stemButton_.setVisible(!stemsReady_);
-    for (auto& cell : stemCells_) cell->setVisible(stemsReady_);
+    stemButton_.setVisible(!stemsReady_ && padMode_ == PadMode::stems);
+    for (auto& cell : stemCells_) cell->setVisible(stemsReady_ && padMode_ == PadMode::stems);
 }
 
 void DeckComponent::stemButton() {
@@ -270,24 +304,96 @@ void DeckComponent::sync() {
 
 void DeckComponent::loop(int beats) {
     if (track_ == nullptr || marks_.framesPerBeat <= 0.0) return;
-    if (state_.looping && loopBeats_ == beats) {
-        engine_.clearLoop(deck_);
-        return;
-    }
-    const double start = state_.looping ? state_.loopStart
-        : marks_.firstBeat + std::floor(beatAt(state_.position) + 0.05) * marks_.framesPerBeat;
-    if (start < 0.0) return;
-    if (engine_.setLoop(deck_, start, start + beats * marks_.framesPerBeat)) loopBeats_ = beats;
+    if (loops(beats)) engine_.clearLoop(deck_);
+    else engine_.loopBeats(deck_, beats, quantized());
 }
 
-void DeckComponent::hotCue(size_t index) {
+void DeckComponent::roll(double beats, bool down) {
+    if (track_ == nullptr || marks_.framesPerBeat <= 0.0) return;
+    if (!down) engine_.clearLoop(deck_);
+    else engine_.loopBeats(deck_, beats, quantized(), true);
+}
+
+void DeckComponent::loopEdge(bool out) {
     if (track_ == nullptr) return;
-    if (marks_.hotCues[index] >= 0.0) {
-        engine_.seek(deck_, marks_.hotCues[index]);
+    if (!out) engine_.loopIn(deck_, quantized());
+    else if (!loopOpen_ && state_.looping) engine_.clearLoop(deck_); // OUT con el bucle puesto lo quita
+    else if (loopOpen_) engine_.loopOut(deck_, quantized());
+    loopOpen_ = !out;
+}
+
+void DeckComponent::moveLoop(int direction) { engine_.moveLoop(deck_, direction * loopBeats()); }
+
+void DeckComponent::hotCue(size_t index, bool down) {
+    if (track_ == nullptr) return;
+    if (!down) {
+        engine_.release(deck_); // con slip, se vuelve a donde iría la canción
         return;
     }
-    marks_.hotCues[index] = state_.position;
+    if (marks_.hotCues[index] >= 0.0) {
+        engine_.jumpTo(deck_, marks_.hotCues[index], quantized());
+        return;
+    }
+    double at = state_.position;
+    if (quantized() && state_.playing && marks_.framesPerBeat > 0.0) at = std::max(0.0, marks_.firstBeat + std::round(beatAt(at)) * marks_.framesPerBeat);
+    marks_.hotCues[index] = at;
     saveHotCues();
+}
+
+namespace {
+constexpr std::array<double, 8> kRolls{1.0 / 32.0, 1.0 / 16.0, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0};
+constexpr std::array<int, 8> kJumps{-16, -8, -4, -1, 1, 4, 8, 16};
+constexpr std::array<const char*, 8> kRollNames{"1/32", "1/16", "1/8", "1/4", "1/2", "1", "2", "4"};
+constexpr std::array<const char*, 8> kLoopNames{"IN", "OUT", "÷ 2", "× 2", "Mover -", "Mover +", "1/2", "32"};
+}
+
+void DeckComponent::pad(size_t i, bool down) {
+    if (padMode_ == PadMode::roll) return roll(kRolls[i], down);
+    if (!down) return;
+    if (padMode_ == PadMode::jump) return jumpBeats(kJumps[i]);
+    switch (i) {
+        case 0: case 1: return loopEdge(i == 1);
+        case 2: return scaleLoop(0.5);
+        case 3: return scaleLoop(2.0);
+        case 4: case 5: return moveLoop(i == 4 ? -1 : 1);
+        default:
+            if (loops(i == 6 ? 0.5 : 32.0)) engine_.clearLoop(deck_);
+            else engine_.loopBeats(deck_, i == 6 ? 0.5 : 32.0, quantized());
+    }
+}
+
+void DeckComponent::setPadMode(PadMode mode) {
+    if (padMode_ == PadMode::roll && mode != padMode_ && state_.looping) engine_.clearLoop(deck_); // no se queda enganchado
+    padMode_ = mode;
+    for (size_t i = 0; i < modes_.size(); ++i) modes_[i].setToggleState(i == static_cast<size_t>(mode), juce::dontSendNotification);
+    const char letter = mirrored_ ? 'B' : 'A';
+    for (size_t i = 0; i < pads_.size(); ++i) {
+        hotCues_[i].setVisible(mode == PadMode::cues);
+        pads_[i].setVisible(mode == PadMode::loop || mode == PadMode::roll || mode == PadMode::jump);
+        const auto text = mode == PadMode::roll ? juce::String(kRollNames[i]) : mode == PadMode::jump ? juce::String(kJumps[i] > 0 ? "+" : "") + juce::String(kJumps[i]) : utf8(kLoopNames[i]);
+        pads_[i].setButtonText(text);
+        pads_[i].setTitle(juce::String(mode == PadMode::roll ? "Roll " : mode == PadMode::jump ? "Salto " : "Loop ") + text + " " + letter);
+    }
+    showStems(stemButton_.getButtonText());
+    updatePads();
+}
+
+void DeckComponent::updatePads() {
+    const bool grid = track_ != nullptr && marks_.framesPerBeat > 0.0;
+    for (size_t i = 0; i < pads_.size(); ++i) {
+        bool on = false, usable = grid;
+        if (padMode_ == PadMode::roll) on = pads_[i].isDown();
+        if (padMode_ == PadMode::loop) {
+            on = i == 0 ? loopOpen_ : i == 6 ? loops(0.5) : i == 7 ? loops(32.0) : false;
+            if (i < 2) usable = track_ != nullptr;
+            else if (i < 6) usable = grid && state_.looping;
+        }
+        pads_[i].setToggleState(on, juce::dontSendNotification);
+        pads_[i].setEnabled(usable);
+    }
+    slip_.setToggleState(state_.slip, juce::dontSendNotification);
+    reverse_.setToggleState(state_.reverse, juce::dontSendNotification);
+    reverse_.setEnabled(track_ != nullptr);
 }
 
 void DeckComponent::clearHotCue(size_t index) {
@@ -333,7 +439,8 @@ void DeckComponent::refresh(bool audioRunning) {
     play_.setToggleState(state_.playing, juce::dontSendNotification);
     play_.setIcon(state_.playing ? Cell::Icon::pause : Cell::Icon::play);
     for (size_t i = 0; i < loops_.size(); ++i)
-        loops_[i].setToggleState(state_.looping && loopBeats_ == kLoopBeats[i], juce::dontSendNotification);
+        loops_[i].setToggleState(loops(kLoopBeats[i]), juce::dontSendNotification);
+    updatePads();
     if (wasPlaying != state_.playing) repaint(header_);
     if (track_ == nullptr) return;
 
@@ -472,7 +579,14 @@ void DeckComponent::resized() {
             r.removeFromLeft(1);
         }
     };
-    row(area.removeFromBottom(44), hotCues_, 8);
+    stemRow_ = area.removeFromBottom(44);
+    row(stemRow_, hotCues_, 8);
+    row(stemRow_, pads_, 8);
+    stemButton_.setBounds(stemRow_);
+    row(stemRow_, stemCells_, vynl::kStems);
+    area.removeFromBottom(1);
+    std::array<Cell*, 8> tools{&modes_[0], &modes_[1], &modes_[2], &modes_[3], &modes_[4], &slip_, &quantize_, &reverse_};
+    row(area.removeFromBottom(36), tools, 8);
     area.removeFromBottom(1);
     auto transport = area.removeFromBottom(46);
     for (auto* cell : {&play_, &cue_, &sync_}) {
@@ -480,10 +594,6 @@ void DeckComponent::resized() {
         transport.removeFromLeft(1);
     }
     row(transport, loops_, 5);
-    area.removeFromBottom(1);
-    stemRow_ = area.removeFromBottom(36);
-    stemButton_.setBounds(stemRow_);
-    row(stemRow_, stemCells_, vynl::kStems);
     area.removeFromBottom(1);
     overview_.setBounds(area.removeFromBottom(34));
     area.removeFromBottom(1);
