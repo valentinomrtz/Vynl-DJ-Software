@@ -52,7 +52,7 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, int deck
 
     load_.onClick = [this] { chooseFile(); };
     play_.onClick = [this] { togglePlay(); };
-    cue_.onHold = [this](bool down) { down ? engine_.cuePress(deck_) : engine_.cueRelease(deck_); };
+    cue_.onHold = [this](bool down) { cue(down); };
     pfl_.onClick = [this] { engine_.setPfl(deck_, pfl_.getToggleState()); };
     tempo_.onValueChange = [this] {
         engine_.setTempo(deck_, 1.0 + tempo_.getValue() / 100.0);
@@ -82,7 +82,7 @@ void DeckComponent::chooseFile() {
 }
 
 void DeckComponent::loadFile(const juce::File& file) {
-    if (loading_) return;
+    if (loading_ || pendingTrack_ != nullptr) return;
     if (state_.playing) {
         showStatus(juce::String::fromUTF8("El deck está sonando: páralo antes de cargar otro track"), true);
         return;
@@ -102,28 +102,54 @@ void DeckComponent::finishLoad(LoadResult result) {
         showStatus(result.error, true);
         return;
     }
-    // Se comprueba otra vez: el track anterior pudo arrancar durante la carga.
-    if (engine_.readDeck(deck_).playing) {
-        showStatus(juce::String::fromUTF8("El deck está sonando: páralo antes de cargar otro track"), true);
-        return;
-    }
+    pendingId_ = result.audio.get();
+    rejectedSeen_ = state_.rejectedLoads;
     if (!engine_.load(deck_, std::move(result.audio))) {
         showStatus("El motor de audio no responde. Revisa la salida en Audio", true);
         return;
     }
-    track_ = std::move(result.info);
+    pendingTrack_ = std::move(result.info);
+}
+
+void DeckComponent::confirmLoad() {
+    if (pendingTrack_ == nullptr) return;
+    if (state_.rejectedLoads != rejectedSeen_) {
+        // El track anterior arrancó durante la carga.
+        pendingTrack_.reset();
+        showStatus(juce::String::fromUTF8("El deck está sonando: páralo antes de cargar otro track"), true);
+        return;
+    }
+    if (state_.track != pendingId_) return;
+    track_ = std::move(pendingTrack_);
     detail_.setTrack(track_);
     overview_.setTrack(track_);
     title_.setText(track_->title, juce::dontSendNotification);
     showStatus(juce::String(track_->sampleRate / 1000.0, 1) + " kHz", false);
 }
 
-void DeckComponent::togglePlay() {
-    state_.playing ? engine_.pause(deck_) : engine_.play(deck_);
+bool DeckComponent::requireAudio() {
+    if (!audioRunning_) showStatus("Sin salida de audio: elige una en Audio", true);
+    return audioRunning_;
 }
 
-void DeckComponent::refresh() {
+void DeckComponent::togglePlay() {
+    if (requireAudio()) engine_.togglePlay(deck_);
+}
+
+void DeckComponent::cue(bool down) {
+    if (!down) releasePending_ = !engine_.cueRelease(deck_);
+    else if (requireAudio()) engine_.cuePress(deck_);
+}
+
+void DeckComponent::refresh(bool audioRunning) {
+    audioRunning_ = audioRunning;
+    // Una orden de soltar perdida dejaría el cue enganchado.
+    if (releasePending_) releasePending_ = !engine_.cueRelease(deck_);
     state_ = engine_.readDeck(deck_);
+    confirmLoad();
+    // Si se pierde la salida, el track no debe arrancar solo cuando vuelva.
+    if (!audioRunning_ && state_.playing) engine_.pause(deck_);
+
     play_.setToggleState(state_.playing, juce::dontSendNotification);
     play_.setButtonText(state_.playing ? "Pausa" : "Play");
 

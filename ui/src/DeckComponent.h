@@ -21,7 +21,7 @@ public:
 
     void loadFile(const juce::File& file);
     void togglePlay();
-    void refresh(); // una vez por fotograma
+    void refresh(bool audioRunning); // una vez por fotograma
 
     void resized() override;
     void paint(juce::Graphics& g) override;
@@ -31,13 +31,22 @@ public:
 private:
     void chooseFile();
     void finishLoad(LoadResult result);
+    void confirmLoad();
+    void cue(bool down);
+    bool requireAudio();
     void showStatus(const juce::String& text, bool isError);
 
     vynl::Engine& engine_;
     TrackLoader& loader_;
     const int deck_;
     std::shared_ptr<const LoadedTrack> track_;
+    // Enviado al motor y pendiente de que lo confirme.
+    std::shared_ptr<const LoadedTrack> pendingTrack_;
+    const void* pendingId_ = nullptr;
+    unsigned rejectedSeen_ = 0;
     vynl::DeckState state_;
+    bool audioRunning_ = false;
+    bool releasePending_ = false;
     float meter_ = 0.0f;
     bool loading_ = false;
 

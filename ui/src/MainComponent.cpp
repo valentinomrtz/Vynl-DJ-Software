@@ -1,20 +1,10 @@
 #include "MainComponent.h"
+#include "OutputRouting.h"
 #include "Theme.h"
 
 namespace {
 constexpr int kDecks = 1; // fase 1; el motor admite más
-constexpr int kOutputs = 4; // máster 1-2 y auriculares 3-4
 constexpr auto kDeviceKey = "audioDevice";
-
-// Canales que la salida tiene de verdad. En modo compartido, Windows acepta cualquier
-// número y lo mezcla: pedir 4 en una tarjeta estéreo colaría la preescucha en el máster.
-int physicalOutputs(juce::AudioIODevice& device) {
-    const int offered = device.getOutputChannelNames().size();
-    if (device.getTypeName().containsIgnoreCase("Exclusive")) return offered;
-    if (const auto channels = device.getDefaultOutputChannels())
-        return std::min(offered, channels->countNumberOfSetBits());
-    return offered;
-}
 }
 
 MainComponent::MainComponent(juce::PropertiesFile& settings) : settings_(settings), engine_(kDecks) {
@@ -58,12 +48,12 @@ MainComponent::MainComponent(juce::PropertiesFile& settings) : settings_(setting
     juce::Timer::callAfterDelay(100, [safe = SafePointer(this)] {
         if (safe != nullptr) safe->openAudio();
     });
-    vblank_ = juce::VBlankAttachment(this, [this] { for (auto* deck : decks_) deck->refresh(); });
+    vblank_ = juce::VBlankAttachment(this, [this] { refresh(); });
 }
 
 void MainComponent::openAudio() {
     const auto saved = settings_.getXmlValue(kDeviceKey);
-    deviceError_ = devices_.initialise(0, kOutputs, saved.get(), true);
+    deviceError_ = devices_.initialise(0, routing::kWantedOutputs, saved.get(), true);
     updateRouting(); // antes de que empiece a sonar
     devices_.addChangeListener(this);
     devices_.addAudioCallback(this);
@@ -71,7 +61,17 @@ void MainComponent::openAudio() {
     timerCallback();
 }
 
+void MainComponent::refresh() {
+    if (!audioRunning_) {
+        // Sin callback nadie atiende las órdenes: se aplican aquí, sin avanzar el audio.
+        const juce::SpinLock::ScopedTryLockType lock(engineLock_);
+        if (lock.isLocked()) engine_.process(nullptr, 0, 0);
+    }
+    for (auto* deck : decks_) deck->refresh(audioRunning_);
+}
+
 MainComponent::~MainComponent() {
+    audioDialog_.deleteAndZero(); // usa devices_: tiene que irse antes
     devices_.removeAudioCallback(this);
     devices_.removeChangeListener(this);
     devices_.closeAudioDevice();
@@ -81,35 +81,55 @@ void MainComponent::audioDeviceIOCallbackWithContext(const float* const*, int, f
                                                      int outputCount, int frames,
                                                      const juce::AudioIODeviceCallbackContext&) {
     const juce::ScopedNoDenormals noDenormals;
-    engine_.process(outputs, outputCount, frames);
+    const juce::SpinLock::ScopedTryLockType lock(engineLock_);
+    if (lock.isLocked()) {
+        engine_.process(outputs, outputCount, frames);
+        return;
+    }
+    for (int c = 0; c < outputCount; ++c)
+        if (outputs[c] != nullptr) juce::FloatVectorOperations::clear(outputs[c], frames);
 }
 
 void MainComponent::audioDeviceAboutToStart(juce::AudioIODevice* device) {
+    const juce::SpinLock::ScopedLockType lock(engineLock_); // el audio aún no ha empezado
     engine_.prepare(device->getCurrentSampleRate());
+    audioRunning_ = true;
 }
 
 void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*) {
-    deviceError_.clear();
+    if (devices_.getCurrentAudioDevice() != nullptr) deviceError_.clear();
     if (const auto xml = devices_.createStateXml()) settings_.setValue(kDeviceKey, xml.get());
     updateRouting();
     timerCallback();
 }
 
-void MainComponent::limitToPhysicalOutputs() {
+void MainComponent::chooseOutputs() {
     auto* device = devices_.getCurrentAudioDevice();
     if (device == nullptr) return;
-    const int physical = std::max(1, physicalOutputs(*device));
-    if (device->getActiveOutputChannels().getHighestBit() < physical) return;
+
+    const auto id = device->getTypeName() + "/" + device->getName();
+    // Al arrancar se respeta lo guardado; después, cambiar de tarjeta reabre todos los canales.
+    const bool newDevice = deviceId_.isNotEmpty() && deviceId_ != id;
+    deviceId_ = id;
+
+    std::optional<int> native;
+    if (const auto channels = device->getDefaultOutputChannels()) native = channels->countNumberOfSetBits();
+    const int physical = routing::physicalOutputs(device->getOutputChannelNames().size(), native,
+                                                  device->getTypeName().containsIgnoreCase("Exclusive"));
+    const auto active = device->getActiveOutputChannels();
+    const int wanted = routing::outputsToOpen(active.getHighestBit() + 1, physical, newDevice);
 
     auto setup = devices_.getAudioDeviceSetup();
+    juce::BigInteger channels;
+    channels.setRange(0, wanted, true);
+    if (active.getHighestBit() + 1 == wanted || setup.outputChannels == channels) return;
     setup.useDefaultOutputChannels = false;
-    setup.outputChannels.clear();
-    setup.outputChannels.setRange(0, std::min(physical, kOutputs), true);
+    setup.outputChannels = channels;
     deviceError_ = devices_.setAudioDeviceSetup(setup, false);
 }
 
 void MainComponent::updateRouting() {
-    limitToPhysicalOutputs();
+    chooseOutputs();
     auto* device = devices_.getCurrentAudioDevice();
     const int outputs = device != nullptr ? device->getActiveOutputChannels().countNumberOfSetBits() : 0;
     split_.setVisible(outputs == 2);
@@ -139,8 +159,12 @@ void MainComponent::timerCallback() {
 }
 
 void MainComponent::showAudioSettings() {
+    if (audioDialog_ != nullptr) {
+        audioDialog_->toFront(true);
+        return;
+    }
     auto selector = std::make_unique<juce::AudioDeviceSelectorComponent>(
-        devices_, 0, 0, 1, kOutputs, false, false, false, false);
+        devices_, 0, 0, 1, routing::kWantedOutputs, false, false, false, false);
     selector->setSize(520, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(selector.release());
@@ -148,7 +172,7 @@ void MainComponent::showAudioSettings() {
     options.dialogBackgroundColour = theme::background;
     options.componentToCentreAround = this;
     options.resizable = false;
-    options.launchAsync();
+    audioDialog_ = options.launchAsync();
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key) {

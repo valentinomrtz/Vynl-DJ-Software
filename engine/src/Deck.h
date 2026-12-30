@@ -18,6 +18,7 @@ public:
     void load(const Track* track) noexcept;
     void play() noexcept;
     void pause() noexcept;
+    void togglePlay() noexcept;
     void cuePress() noexcept;
     void cueRelease() noexcept;
     void seek(double frame) noexcept;
@@ -43,6 +44,7 @@ private:
     void releaseToTail() noexcept;
     void jump(double frame) noexcept;
     double clampFrame(double frame) const noexcept;
+    bool atEnd() const noexcept;
 
     double outputRate_ = 48000.0;
     float fadeStep_ = 1.0f;

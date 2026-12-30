@@ -1,4 +1,5 @@
 #include "TrackLoader.h"
+#include <cmath>
 #include <new>
 
 namespace {
@@ -50,13 +51,19 @@ LoadResult TrackLoader::decode(const juce::File& file) {
     track->left.resize(total);
     track->right.resize(total);
 
+    const auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
     for (std::int64_t start = 0; start < reader->lengthInSamples; start += kReadBlock) {
+        if (job != nullptr && job->shouldExit()) return fail("carga cancelada");
         const auto count = static_cast<int>(
             std::min<std::int64_t>(kReadBlock, reader->lengthInSamples - start));
         float* channels[] = {track->left.data() + start, track->right.data() + start};
         juce::AudioBuffer<float> view(channels, 2, count);
         // Un archivo mono se copia a los dos canales.
         if (!reader->read(&view, 0, count, start, true, true)) return fail("error al leer el audio");
+        // Un WAV en coma flotante puede traer NaN o infinitos.
+        for (auto* channel : channels)
+            for (int i = 0; i < count; ++i)
+                if (!std::isfinite(channel[i])) channel[i] = 0.0f;
     }
 
     auto info = std::make_shared<LoadedTrack>();

@@ -21,14 +21,15 @@ private:
                                           int outputCount, int frames,
                                           const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override;
-    void audioDeviceStopped() override {}
+    void audioDeviceStopped() override { audioRunning_ = false; }
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
 
     void openAudio();
     void showAudioSettings();
     void updateRouting();
-    void limitToPhysicalOutputs();
+    void chooseOutputs();
+    void refresh();
 
     juce::PropertiesFile& settings_;
     vynl::Engine engine_;
@@ -41,5 +42,9 @@ private:
     juce::ToggleButton split_;
     juce::TextButton audio_;
     juce::String deviceError_;
+    juce::String deviceId_; // tipo y nombre del último dispositivo abierto
+    juce::Component::SafePointer<juce::DialogWindow> audioDialog_;
+    std::atomic<bool> audioRunning_{false};
+    juce::SpinLock engineLock_; // solo intentos: el audio nunca espera
     juce::VBlankAttachment vblank_;
 };

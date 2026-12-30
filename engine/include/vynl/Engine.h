@@ -11,7 +11,8 @@ namespace vynl {
 class Deck;
 
 struct DeckState {
-    bool loaded = false;
+    const void* track = nullptr;    // identidad del track cargado; no se debe leer
+    unsigned rejectedLoads = 0;     // cargas rechazadas porque el deck sonaba
     bool playing = false;
     double position = 0.0; // en frames del track
     double cuePoint = 0.0; // en frames del track
@@ -40,9 +41,12 @@ public:
     void prepare(double sampleRate);
 
     // Devuelven false si la orden no se pudo aceptar (deck o track no válidos, cola llena).
+    // Una carga aceptada aún puede rechazarse en el hilo de audio si el deck suena:
+    // DeckState dice qué track quedó puesto.
     bool load(int deck, std::unique_ptr<const Track> track);
     bool play(int deck);
     bool pause(int deck);
+    bool togglePlay(int deck); // con el cue mantenido, lo deja sonando
     bool cuePress(int deck);
     bool cueRelease(int deck);
     bool seek(int deck, double frame);
@@ -67,7 +71,7 @@ public:
     void process(float* const* outputs, int channelCount, int frames) noexcept;
 
 private:
-    enum class CommandType { load, play, pause, cuePress, cueRelease, seek };
+    enum class CommandType { load, play, pause, togglePlay, cuePress, cueRelease, seek };
     struct Command {
         CommandType type = CommandType::play;
         int deck = 0;

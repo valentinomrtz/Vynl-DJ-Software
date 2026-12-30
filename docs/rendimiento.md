@@ -35,6 +35,9 @@ Mismo equipo que la medición de fase 0, con compilación Release.
 **Sin medir:** la S2 MK3, ASIO, 30 minutos sin cortes, fotogramas por segundo y Linux.
 Las tres pruebas de validación del stack siguen pendientes.
 
+**Por comprobar:** si los MP3 de tasa variable sin cabecera Xing cargan con la duración exacta
+(sospecha de la revisión de código, sin reproducir).
+
 ## 2026-12-30 · Fase 0 · WASAPI con la tarjeta integrada
 
 **Resultado:** con la Realtek integrada, el objetivo de menos de 10 ms de buffer **no se cumple en modo compartido** y el modo exclusivo por eventos **no es fiable**. Exclusivo por sondeo sí fue estable con 512 frames (10,7 ms), el tamaño más pequeño probado. Esto no dice nada de la tarjeta de una controladora, que es la medida que importa y sigue pendiente.

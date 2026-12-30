@@ -1,5 +1,6 @@
 #include "vynl/Engine.h"
 #include "vynl/Waveform.h"
+#include "../../ui/src/OutputRouting.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <algorithm>
@@ -228,6 +229,8 @@ TEST_CASE("El hilo de audio no pide ni libera memoria y los tracks se recuperan"
     Engine e(2);
     audioAllocations = 0;
     for (int i = 0; i < 200; ++i) {
+        // La carga llega con las colas del track anterior todavía sonando.
+        e.pause(i % 2);
         REQUIRE(e.load(i % 2, constant(0.5f, 48000)));
         e.play(i % 2);
         e.seek(i % 2, 500.0);
@@ -261,6 +264,7 @@ TEST_CASE("Control y audio en hilos distintos") {
         }
     });
     for (int i = 0; i < 2000; ++i) {
+        e.pause(i % 2);
         e.load(i % 2, constant(0.5f, 4096));
         e.play(i % 2);
         e.setTempo(i % 2, 0.9 + 0.001 * (i % 100));
@@ -270,6 +274,150 @@ TEST_CASE("Control y audio en hilos distintos") {
     stop = true;
     audio.join();
     CHECK_FALSE(bad);
+}
+
+TEST_CASE("Play con el cue mantenido deja sonando, con la orden que usa la interfaz") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 96000)));
+    e.cuePress(0);
+    run(e, 128);
+    e.togglePlay(0);
+    e.cueRelease(0);
+    run(e, 128);
+    CHECK(e.readDeck(0).playing);
+    e.togglePlay(0);
+    run(e, 128);
+    CHECK_FALSE(e.readDeck(0).playing);
+    e.togglePlay(0);
+    run(e, 128);
+    CHECK(e.readDeck(0).playing);
+}
+
+TEST_CASE("Cue tras el final vuelve al punto sin moverlo") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 10000)));
+    e.seek(0, 1000.0);
+    e.cuePress(0);
+    e.cueRelease(0);
+    SECTION("tras reproducir hasta el final") {
+        e.play(0);
+        run(e, 12000);
+        CHECK(e.readDeck(0).position == 10000.0);
+        e.cuePress(0);
+        e.cueRelease(0);
+    }
+    SECTION("si acaba con el cue mantenido, al soltar vuelve") {
+        e.cuePress(0);
+        run(e, 12000);
+        e.cueRelease(0);
+    }
+    run(e, 128);
+    CHECK(e.readDeck(0).cuePoint == 1000.0);
+    CHECK(e.readDeck(0).position == 1000.0);
+    e.play(0);
+    run(e, 128);
+    CHECK(e.readDeck(0).playing);
+}
+
+TEST_CASE("No se puede cargar sobre un deck que suena, ni en el mismo bloque") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 96000)));
+    run(e, 128);
+    const auto* original = e.readDeck(0).track;
+    REQUIRE(original != nullptr);
+    e.play(0);
+    REQUIRE(e.load(0, constant(0.1f, 96000)));
+    CHECK_THAT(run(e, 4800).last(0), WithinAbs(0.5, 1e-4));
+    CHECK(e.readDeck(0).track == original);
+    CHECK(e.readDeck(0).rejectedLoads == 1);
+    e.collect();
+    CHECK(e.tracksAlive() == 1);
+}
+
+TEST_CASE("Varias cargas seguidas no liberan un track que aun se funde") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 96000)));
+    e.play(0);
+    run(e, 960);
+    e.pause(0);
+    for (int i = 0; i < 5; ++i) REQUIRE(e.load(0, constant(0.1f, 96000)));
+    run(e, 16, 4, 16); // más corto que el fundido
+    e.collect();
+    CHECK(e.tracksAlive() == 2);
+    run(e, 960);
+    e.collect();
+    CHECK(e.tracksAlive() == 1);
+}
+
+TEST_CASE("El final del track se funde") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.8f, 5000)));
+    e.play(0);
+    CHECK(biggestStep(run(e, 9600).data[0]) < 0.02f);
+}
+
+TEST_CASE("Un bloque de cero frames aplica ordenes sin avanzar") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 5000)));
+    e.seek(0, 100.0);
+    e.process(nullptr, 0, 0);
+    CHECK(e.readDeck(0).position == 100.0);
+}
+
+TEST_CASE("Cambiar la frecuencia de salida conserva la velocidad") {
+    Engine e(1);
+    REQUIRE(e.load(0, constant(0.5f, 200000)));
+    e.play(0);
+    run(e, 4800);
+    e.prepare(96000.0);
+    const double before = e.readDeck(0).position;
+    run(e, 96000);
+    CHECK_THAT(e.readDeck(0).position - before, WithinAbs(48000.0, 0.01));
+}
+
+TEST_CASE("Salidas de 1, 2, 3 y 6 canales y punteros nulos") {
+    for (int channels : {1, 2, 3, 6}) {
+        Engine e(1);
+        REQUIRE(e.load(0, constant(0.5f, 48000)));
+        e.setPfl(0, true);
+        e.play(0);
+        std::vector<std::vector<float>> data(6, std::vector<float>(4800, -9.0f));
+        std::array<float*, 6> out{};
+        for (std::size_t c = 0; c < 6; ++c) out[c] = data[c].data();
+        out[0] = nullptr;
+        e.process(out.data(), channels, 4800);
+        CHECK(data[0].back() == -9.0f);
+        for (std::size_t c = 1; c < 6; ++c) {
+            const double expected = static_cast<int>(c) >= channels ? -9.0 : c < 4 ? 0.5 : 0.0;
+            CHECK_THAT(data[c].back(), WithinAbs(expected, 1e-3));
+        }
+    }
+}
+
+TEST_CASE("La cola se llena, se vacia y da la vuelta en orden") {
+    SpscQueue<int, 4> q;
+    int next = 0, value = 0;
+    for (int round = 0; round < 5; ++round) {
+        for (int i = 0; i < 3; ++i) REQUIRE(q.push(next + i));
+        CHECK_FALSE(q.push(99));
+        for (int i = 0; i < 3; ++i) {
+            REQUIRE(q.pop(value));
+            CHECK(value == next + i);
+        }
+        CHECK_FALSE(q.pop(value));
+        next += 3;
+    }
+}
+
+TEST_CASE("Eleccion de canales de salida") {
+    CHECK(routing::physicalOutputs(6, 2, false) == 2);            // Realtek compartida
+    CHECK(routing::physicalOutputs(4, std::nullopt, false) == 4); // ASIO
+    CHECK(routing::physicalOutputs(4, 2, true) == 4);             // exclusivo: formatos reales
+    CHECK(routing::outputsToOpen(4, 2, true) == 2);
+    CHECK(routing::outputsToOpen(2, 4, true) == 4);  // de estéreo a la S2: recupera auriculares
+    CHECK(routing::outputsToOpen(2, 4, false) == 2); // selección manual
+    CHECK(routing::outputsToOpen(4, 2, false) == 2);
+    CHECK(routing::outputsToOpen(10, 10, true) == 4);
 }
 
 TEST_CASE("La forma de onda recoge los picos y el tramo final incompleto") {

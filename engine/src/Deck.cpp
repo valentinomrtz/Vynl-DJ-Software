@@ -36,8 +36,12 @@ void Deck::load(const Track* track) noexcept {
     cueHeld_ = false;
 }
 
+bool Deck::atEnd() const noexcept {
+    return track_ != nullptr && main_.position >= static_cast<double>(track_->frames());
+}
+
 void Deck::play() noexcept {
-    if (track_ == nullptr || main_.position >= static_cast<double>(track_->frames())) return;
+    if (track_ == nullptr || atEnd()) return;
     // Pulsar play con el cue mantenido deja el track sonando al soltarlo.
     cueHeld_ = false;
     playing_ = true;
@@ -50,11 +54,18 @@ void Deck::pause() noexcept {
     cueHeld_ = false;
 }
 
+void Deck::togglePlay() noexcept {
+    if (playing_ && !cueHeld_) pause();
+    else play();
+}
+
 void Deck::cuePress() noexcept {
     if (track_ == nullptr || cueHeld_) return;
     if (playing_) {
         jump(cuePoint_);
         playing_ = false;
+    } else if (atEnd()) {
+        jump(cuePoint_); // al acabar el track, cue vuelve; no mueve el punto
     } else if (std::abs(main_.position - cuePoint_) <= kCueTolerance) {
         play();
         cueHeld_ = playing_;
@@ -111,7 +122,11 @@ StereoSample Deck::read(const Voice& voice) noexcept {
         return hermite(at(data, index - 1), at(data, index), at(data, index + 1),
                        at(data, index + 2), t);
     };
-    return {channel(voice.track->left), channel(voice.track->right)};
+    // Fundido en los últimos milisegundos: el archivo puede acabar sin silencio.
+    const double fadeFrames = kFadeSeconds * voice.track->sampleRate;
+    const auto fade = static_cast<float>(
+        std::clamp((static_cast<double>(frames) - voice.position) / fadeFrames, 0.0, 1.0));
+    return {channel(voice.track->left) * fade, channel(voice.track->right) * fade};
 }
 
 StereoSample Deck::next(double tempo) noexcept {
@@ -137,8 +152,7 @@ StereoSample Deck::next(double tempo) noexcept {
         if (main_.position >= end) {
             main_.position = end;
             main_.gain = 0.0f;
-            playing_ = false;
-            cueHeld_ = false;
+            playing_ = false; // cueHeld_ se conserva: al soltar se vuelve al cue
         }
     }
     return out;

@@ -42,7 +42,8 @@ struct Engine::Channel {
     std::atomic<bool> pfl{false};
 
     // Audio -> control
-    std::atomic<bool> loaded{false};
+    std::atomic<const Track*> track{nullptr};
+    std::atomic<unsigned> rejectedLoads{0};
     std::atomic<bool> playing{false};
     std::atomic<double> position{0.0};
     std::atomic<double> cuePoint{0.0};
@@ -80,6 +81,7 @@ bool Engine::load(int deck, std::unique_ptr<const Track> track) {
 
 bool Engine::play(int deck) { return send(CommandType::play, deck); }
 bool Engine::pause(int deck) { return send(CommandType::pause, deck); }
+bool Engine::togglePlay(int deck) { return send(CommandType::togglePlay, deck); }
 bool Engine::cuePress(int deck) { return send(CommandType::cuePress, deck); }
 bool Engine::cueRelease(int deck) { return send(CommandType::cueRelease, deck); }
 bool Engine::seek(int deck, double frame) {
@@ -111,7 +113,8 @@ void Engine::setTwoChannelMode(TwoChannelMode mode) noexcept {
 DeckState Engine::readDeck(int deck) {
     if (!validDeck(deck)) return {};
     auto& c = *channels_[static_cast<std::size_t>(deck)];
-    return {c.loaded.load(std::memory_order_relaxed), c.playing.load(std::memory_order_relaxed),
+    return {c.track.load(std::memory_order_relaxed), c.rejectedLoads.load(std::memory_order_relaxed),
+            c.playing.load(std::memory_order_relaxed),
             c.position.load(std::memory_order_relaxed), c.cuePoint.load(std::memory_order_relaxed),
             c.peak.exchange(0.0f, std::memory_order_relaxed)};
 }
@@ -121,13 +124,19 @@ void Engine::apply(const Command& command) noexcept {
     auto& deck = channel.deck;
     switch (command.type) {
         case CommandType::load:
-            // Hay como mucho kMaxTracksAlive tracks vivos, así que siempre cabe.
+            // Hay como mucho kMaxTracksAlive tracks vivos, así que siempre cabe en pending.
+            if (deck.playing()) {
+                channel.pending[static_cast<std::size_t>(channel.pendingCount++)] = command.track;
+                channel.rejectedLoads.fetch_add(1, std::memory_order_relaxed);
+                break;
+            }
             if (const auto* old = deck.track())
                 channel.pending[static_cast<std::size_t>(channel.pendingCount++)] = old;
             deck.load(command.track);
             break;
         case CommandType::play: deck.play(); break;
         case CommandType::pause: deck.pause(); break;
+        case CommandType::togglePlay: deck.togglePlay(); break;
         case CommandType::cuePress: deck.cuePress(); break;
         case CommandType::cueRelease: deck.cueRelease(); break;
         case CommandType::seek: deck.seek(command.value); break;
@@ -213,7 +222,7 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
     for (auto& pointer : channels_) {
         auto& c = *pointer;
         retireUnused(c);
-        c.loaded.store(c.deck.track() != nullptr, std::memory_order_relaxed);
+        c.track.store(c.deck.track(), std::memory_order_relaxed);
         c.playing.store(c.deck.playing(), std::memory_order_relaxed);
         c.position.store(c.deck.position(), std::memory_order_relaxed);
         c.cuePoint.store(c.deck.cuePoint(), std::memory_order_relaxed);
