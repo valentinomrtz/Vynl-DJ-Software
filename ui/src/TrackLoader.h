@@ -1,0 +1,40 @@
+#pragma once
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_events/juce_events.h>
+#include <functional>
+#include <memory>
+#include "vynl/Track.h"
+#include "vynl/Waveform.h"
+
+struct LoadedTrack {
+    juce::String title;
+    double sampleRate = 0.0;
+    std::int64_t frames = 0;
+    vynl::Waveform detail;
+    vynl::Waveform overview;
+};
+
+struct LoadResult {
+    std::unique_ptr<const vynl::Track> audio;
+    std::shared_ptr<const LoadedTrack> info;
+    juce::String error; // vacío si todo ha ido bien
+};
+
+// Decodifica y analiza archivos fuera del hilo de audio y de la interfaz.
+class TrackLoader {
+public:
+    using Callback = std::function<void(LoadResult)>;
+
+    TrackLoader();
+    ~TrackLoader();
+
+    // El callback llega en el hilo de mensajes.
+    void load(const juce::File& file, Callback callback);
+    juce::String wildcard() const { return formats_.getWildcardForAllFormats(); }
+
+private:
+    LoadResult decode(const juce::File& file);
+
+    juce::AudioFormatManager formats_;
+    juce::ThreadPool pool_;
+};

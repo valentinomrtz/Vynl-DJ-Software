@@ -1,0 +1,104 @@
+#pragma once
+#include "vynl/SpscQueue.h"
+#include "vynl/Track.h"
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace vynl {
+
+class Deck;
+
+struct DeckState {
+    bool loaded = false;
+    bool playing = false;
+    double position = 0.0; // en frames del track
+    double cuePoint = 0.0; // en frames del track
+    float peak = 0.0f;     // pico tras el fader desde la última lectura
+};
+
+enum class TwoChannelMode {
+    masterStereo, // la salida es el máster; no hay preescucha
+    splitCue      // máster mono a la izquierda y cue mono a la derecha
+};
+
+// Motor de audio, sin dependencias de plataforma ni de interfaz.
+//
+// Hilos: prepare() con el audio parado; process() solo desde el hilo de audio;
+// todo lo demás desde UN único hilo de control.
+class Engine {
+public:
+    explicit Engine(int deckCount);
+    ~Engine();
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    int deckCount() const noexcept { return static_cast<int>(channels_.size()); }
+
+    // --- Hilo de control ---
+    void prepare(double sampleRate);
+
+    // Devuelven false si la orden no se pudo aceptar (deck o track no válidos, cola llena).
+    bool load(int deck, std::unique_ptr<const Track> track);
+    bool play(int deck);
+    bool pause(int deck);
+    bool cuePress(int deck);
+    bool cueRelease(int deck);
+    bool seek(int deck, double frame);
+
+    // Libera los tracks que el audio ya no usa. Llamar periódicamente.
+    void collect();
+    int tracksAlive() const noexcept { return static_cast<int>(owned_.size()); }
+
+    // Los valores se recortan a su rango y los no finitos se ignoran.
+    void setTempo(int deck, double ratio); // 0.5 a 2, 1 = velocidad original
+    void setVolume(int deck, float level); // 0 a 1
+    void setPfl(int deck, bool on);
+    void setMasterGain(float level);       // 0 a 1
+    void setCueGain(float level);          // 0 a 1
+    void setCueMix(float mix);             // 0 = solo cue, 1 = solo máster
+    void setTwoChannelMode(TwoChannelMode mode) noexcept;
+
+    DeckState readDeck(int deck);
+
+    // --- Hilo de audio ---
+    // Canales 1-2: máster. Canales 3-4: auriculares. Los punteros nulos se saltan.
+    void process(float* const* outputs, int channelCount, int frames) noexcept;
+
+private:
+    enum class CommandType { load, play, pause, cuePress, cueRelease, seek };
+    struct Command {
+        CommandType type = CommandType::play;
+        int deck = 0;
+        double value = 0.0;
+        const Track* track = nullptr;
+    };
+    struct Channel;
+
+    static constexpr int kMaxTracksAlive = 32;
+
+    bool validDeck(int deck) const noexcept { return deck >= 0 && deck < deckCount(); }
+    bool send(CommandType type, int deck, double value = 0.0, const Track* track = nullptr);
+    void apply(const Command& command) noexcept;
+    void retireUnused(Channel& channel) noexcept;
+
+    std::vector<std::unique_ptr<Channel>> channels_;
+    std::vector<std::unique_ptr<const Track>> owned_; // solo hilo de control
+
+    SpscQueue<Command, 256> commands_;
+    // Más capacidad que kMaxTracksAlive: nunca puede llenarse.
+    SpscQueue<const Track*, 64> retired_;
+
+    std::atomic<float> masterGain_{1.0f};
+    std::atomic<float> cueGain_{1.0f};
+    std::atomic<float> cueMix_{0.0f};
+    std::atomic<TwoChannelMode> twoChannelMode_{TwoChannelMode::masterStereo};
+
+    float smoothing_ = 1.0f;
+    float masterGainNow_ = 1.0f;
+    float cueGainNow_ = 1.0f;
+    float cueMixNow_ = 0.0f;
+};
+
+} // namespace vynl

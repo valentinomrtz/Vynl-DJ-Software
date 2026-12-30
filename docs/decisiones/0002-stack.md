@@ -1,8 +1,8 @@
 # 0002 · Stack
 
-Estado: **propuesta, pendiente de que Valentino la valide** (2026-12-30)
+Estado: **aceptada por Valentino** (2026-12-30), sujeta a las pruebas de validación
 
-## Propuesta
+## Decisión
 
 Motor propio en C++20 sin dependencias de JUCE, con JUCE 9 para dispositivos de audio,
 MIDI e interfaz, y hidapi para la Traktor S2 MK3.

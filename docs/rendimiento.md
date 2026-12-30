@@ -2,6 +2,39 @@
 
 Registro de latencia y CPU por hito (brief §8 y §9.4). Cada entrada indica equipo, método y límites.
 
+## 2026-12-30 · Fase 1 · Primer deck
+
+Mismo equipo que la medición de fase 0, con compilación Release.
+
+**Motor solo** (`vynl_bench`, 60 s de audio por caso, 4 salidas, tempo +5 %, sin EQ ni key lock):
+
+| Decks | Bloque | Presupuesto | p50 | p99 | Máximo | Carga media |
+|---|---|---|---|---|---|---|
+| 1 | 128 | 2667 µs | 5,8 µs | 10,8 µs | 42 µs | 0,23 % |
+| 2 | 128 | 2667 µs | 9,7 µs | 15,8 µs | 43 µs | 0,37 % |
+| 4 | 64 | 1333 µs | 8,6 µs | 13,1 µs | 55 µs | 0,66 % |
+| 4 | 128 | 2667 µs | 17,3 µs | 29,4 µs | 85 µs | 0,67 % |
+
+**Aplicación** (1 deck, Realtek en modo compartido, 480 muestras):
+
+| Medida | Valor |
+|---|---|
+| Proceso completo reproduciendo | 24 % de un núcleo |
+| Proceso completo en reposo | 2,7 % de un núcleo |
+| Memoria | 188 MB con un WAV de 1 min; 236 MB con un MP3 de 3:53 |
+| Ventana visible | 0,7 s |
+| Ejecutable | 6,9 MB |
+
+- **El coste está en dibujar, no en el audio.** La forma de onda se redibuja entera por
+  software en cada fotograma, a 2x de escala. Hay que pasarla a GPU antes del hardware reducido.
+- **La salida de audio tarda unos segundos más que la ventana en abrirse.** JUCE tarda 3,4 s
+  en sondear los formatos de esta Realtek; durante ese rato la ventana no responde.
+- **JUCE anuncia 6 canales en esta tarjeta, que tiene 2.** Windows mezclaría los sobrantes y
+  la preescucha se oiría en el máster. La aplicación se limita a los canales reales.
+
+**Sin medir:** la S2 MK3, ASIO, 30 minutos sin cortes, fotogramas por segundo y Linux.
+Las tres pruebas de validación del stack siguen pendientes.
+
 ## 2026-12-30 · Fase 0 · WASAPI con la tarjeta integrada
 
 **Resultado:** con la Realtek integrada, el objetivo de menos de 10 ms de buffer **no se cumple en modo compartido** y el modo exclusivo por eventos **no es fiable**. Exclusivo por sondeo sí fue estable con 512 frames (10,7 ms), el tamaño más pequeño probado. Esto no dice nada de la tarjeta de una controladora, que es la medida que importa y sigue pendiente.

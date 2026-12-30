@@ -1,3 +1,3 @@
 # ui
 
-Interfaz táctil. Vacía hasta que se valide el stack (fase 0).
+Aplicación JUCE: interfaz táctil, carga de archivos y salida de audio.

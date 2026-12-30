@@ -1,7 +1,7 @@
 # Arquitectura
 
-> **PROPUESTA, PENDIENTE DE VALIDAR.** Borrador de fase 0 para la opción recomendada en [comparativa-stack.md](comparativa-stack.md) (C++20 y JUCE 9).
-> No hay código. Los tamaños y límites son puntos de partida que se ajustarán midiendo.
+> **Stack aceptado; los detalles siguen siendo una propuesta.** Borrador de fase 0 para la opción recomendada en [comparativa-stack.md](comparativa-stack.md) (C++20 y JUCE 9).
+> La fase 1 implementa solo una parte. Los tamaños y límites son puntos de partida que se ajustarán midiendo.
 
 ## 1. Principios
 
