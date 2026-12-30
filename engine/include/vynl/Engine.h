@@ -16,8 +16,13 @@ struct DeckState {
     bool playing = false;
     double position = 0.0; // en frames del track
     double cuePoint = 0.0; // en frames del track
+    bool looping = false;
+    double loopStart = 0.0;
+    double loopEnd = 0.0;
     float peak = 0.0f;     // pico tras el fader desde la última lectura
 };
+
+enum class EqBand { low, mid, high };
 
 enum class TwoChannelMode {
     masterStereo, // la salida es el máster; no hay preescucha
@@ -50,6 +55,12 @@ public:
     bool cuePress(int deck);
     bool cueRelease(int deck);
     bool seek(int deck, double frame);
+    bool setLoop(int deck, double startFrame, double endFrame);
+    bool clearLoop(int deck);
+    // Rejilla de compases del track puesto. Cargar otro la borra.
+    bool setGrid(int deck, double firstBeatFrame, double framesPerBeat);
+    // Mueve el deck lo mínimo para que sus golpes caigan con los del otro. Sin rejilla no hace nada.
+    bool alignBeats(int deck, int reference);
 
     // Libera los tracks que el audio ya no usa. Llamar periódicamente.
     void collect();
@@ -59,6 +70,10 @@ public:
     void setTempo(int deck, double ratio); // 0.5 a 2, 1 = velocidad original
     void setVolume(int deck, float level); // 0 a 1
     void setPfl(int deck, bool on);
+    void setTrim(int deck, float db);               // -24 a 12
+    void setEq(int deck, EqBand band, float db);    // -40 a 6
+    void setFilter(int deck, float position);       // -1 paso bajo, 0 nada, 1 paso alto
+    void setCrossfader(float position);             // 0 = deck 0, 1 = deck 1; en el centro suenan los dos
     void setMasterGain(float level);       // 0 a 1
     void setCueGain(float level);          // 0 a 1
     void setCueMix(float mix);             // 0 = solo cue, 1 = solo máster
@@ -71,11 +86,13 @@ public:
     void process(float* const* outputs, int channelCount, int frames) noexcept;
 
 private:
-    enum class CommandType { load, play, pause, togglePlay, cuePress, cueRelease, seek };
+    enum class CommandType { load, play, pause, togglePlay, cuePress, cueRelease, seek, setLoop, clearLoop,
+                             setGrid, alignBeats };
     struct Command {
         CommandType type = CommandType::play;
         int deck = 0;
         double value = 0.0;
+        double second = 0.0;
         const Track* track = nullptr;
     };
     struct Channel;
@@ -83,7 +100,7 @@ private:
     static constexpr int kMaxTracksAlive = 32;
 
     bool validDeck(int deck) const noexcept { return deck >= 0 && deck < deckCount(); }
-    bool send(CommandType type, int deck, double value = 0.0, const Track* track = nullptr);
+    bool send(CommandType type, int deck, double value = 0.0, const Track* track = nullptr, double second = 0.0);
     void apply(const Command& command) noexcept;
     void retireUnused(Channel& channel) noexcept;
 
@@ -97,12 +114,14 @@ private:
     std::atomic<float> masterGain_{1.0f};
     std::atomic<float> cueGain_{1.0f};
     std::atomic<float> cueMix_{0.0f};
+    std::atomic<float> crossfader_{0.5f};
     std::atomic<TwoChannelMode> twoChannelMode_{TwoChannelMode::masterStereo};
 
     float smoothing_ = 1.0f;
     float masterGainNow_ = 1.0f;
     float cueGainNow_ = 1.0f;
     float cueMixNow_ = 0.0f;
+    float crossfaderNow_ = 0.5f;
 };
 
 } // namespace vynl

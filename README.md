@@ -3,8 +3,9 @@
 Aplicación de DJ propia para controladora y pantalla táctil, pensada para poder
 funcionar también en hardware reducido o Android.
 
-**Estado: fase 1 en curso.** Un deck carga MP3, WAV, FLAC y otros formatos, con play,
-cue, tempo, forma de onda, salida máster y preescucha en auriculares. El panel de música
+**Estado: fase 2 en curso.** Dos decks con play, cue, tempo, sync, bucles y hot cues;
+mezclador con ganancia, EQ de tres bandas, filtro, faders y crossfader; salida máster y
+preescucha en auriculares. BPM, rejilla, tono y hot cues salen de Traktor. El panel de música
 lee la colección de Traktor y compara con ella las listas de Spotify y SoundCloud. Falta
 el control desde la Traktor S2 MK3.
 
@@ -16,6 +17,7 @@ el control desde la Traktor S2 MK3.
 - [Arquitectura propuesta](docs/arquitectura.md)
 - [Fuentes de streaming](docs/fuentes-streaming.md)
 - [Sistema visual](DESIGN.md) y [prototipo de la pantalla principal](docs/diseno/prototipo.html) (pendiente de validar)
+- [Tiempos de Traktor en VYNL](docs/rejilla.md)
 - [Mediciones de rendimiento](docs/rendimiento.md)
 
 | Carpeta | Contenido |
@@ -39,7 +41,10 @@ las Build Tools. La primera compilación descarga JUCE, hidapi y Catch2.
 .\build\Release\ui\vynl_app_artefacts\Release\VYNL.exe
 ```
 
-`compilar.bat` también pasa las pruebas del motor. La barra espaciadora hace play/pausa.
+`compilar.bat` también pasa las pruebas del motor. La barra espaciadora hace play/pausa en el deck A.
+
+Doble clic en un control lo devuelve a su sitio, la rueda sobre la onda amplía y el botón
+derecho sobre un hot cue lo borra.
 
 ### Conectar Spotify
 

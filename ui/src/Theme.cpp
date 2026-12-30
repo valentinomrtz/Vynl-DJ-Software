@@ -19,6 +19,23 @@ const std::vector<theme::Profile>& theme::profiles() {
     return list;
 }
 
+namespace {
+juce::Font embedded(const char* data, int size, float height) {
+    // createSystemTypefaceFor reutiliza la fuente ya cargada.
+    return juce::Font(juce::FontOptions(juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size))).withPointHeight(height));
+}
+}
+#define VYNL_FONT(function, file) \
+    juce::Font theme::function(float height) { \
+        static const auto font = embedded(BinaryData::file##_ttf, BinaryData::file##_ttfSize, 14.0f); \
+        return font.withPointHeight(height); \
+    }
+VYNL_FONT(body, Texto)
+VYNL_FONT(strong, Fuerte)
+VYNL_FONT(label, Rotulo)
+VYNL_FONT(display, Deck)
+#undef VYNL_FONT
+
 juce::String theme::apply(const juce::String& id, juce::LookAndFeel& look) {
     int index = 0;
     for (int i = 0; i < data().size(); ++i)
@@ -27,13 +44,22 @@ juce::String theme::apply(const juce::String& id, juce::LookAndFeel& look) {
     const auto colour = [&profile](const char* key) {
         return juce::Colour::fromString("ff" + profile[key].toString().substring(1));
     };
+    gap = colour("k");
     background = colour("ch");
-    panel = background.darker(0.6f);
+    panel = background.interpolatedWith(juce::Colours::black, 0.55f);
     cell = colour("ch2");
     control = colour("ch3");
+    high = colour("hi");
     text = colour("t");
     dimText = colour("t2");
-    wave = colour("a");
+    faintText = colour("t3");
+    decks = {DeckColours{colour("a"), colour("a0"), colour("a2")}, DeckColours{colour("b"), colour("b0"), colour("b2")}};
+    for (int i = 0; i < 6; ++i)
+        heat[static_cast<size_t>(i)] = juce::Colour::fromString("ff" + profile["termica"][i].toString().substring(1));
+    static const char* const standardCues[] = {"#ff7a1a", "#4aa8ff", "#ffe046", "#ff4fa0", "#22c55e", "#b48cff", "#ff3b30", "#e9e9e6"};
+    for (int i = 0; i < 8; ++i)
+        hotCues[static_cast<size_t>(i)] = juce::Colour::fromString(
+            "ff" + (profile["cues"].isArray() ? profile["cues"][i].toString() : juce::String(standardCues[i])).substring(1));
     play = colour("go");
     cue = colour("cue");
     error = colour("al");
@@ -45,7 +71,7 @@ juce::String theme::apply(const juce::String& id, juce::LookAndFeel& look) {
              {juce::TextButton::textColourOffId, text}, {juce::TextButton::textColourOnId, black},
              {juce::ToggleButton::textColourId, text}, {juce::ToggleButton::tickColourId, text},
              {juce::Label::textColourId, text},
-             {juce::Slider::thumbColourId, text}, {juce::Slider::trackColourId, wave},
+             {juce::Slider::thumbColourId, text}, {juce::Slider::trackColourId, dimText},
              {juce::Slider::backgroundColourId, control},
              {juce::ListBox::backgroundColourId, panel}, {juce::ListBox::textColourId, text},
              {juce::ScrollBar::thumbColourId, dimText},

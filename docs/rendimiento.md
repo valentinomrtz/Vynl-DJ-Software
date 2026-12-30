@@ -125,3 +125,16 @@ Un fallo detectado durante la prueba: el programa de diagnóstico calculaba mal 
 2. Repetir con el equipo en reposo y durante al menos 30 minutos, contando cortes.
 3. Medir ida y vuelta con un cable de la salida a la entrada.
 4. Medir el tiempo de callback (p50, p99, máximo) con 2 y 4 decks y key lock.
+
+## Dos decks con la interfaz nueva (2026-12-30)
+
+i7-1165G7 con Iris Xe, pantalla 2880 × 1800 a 90 Hz, los dos decks sonando. Proceso completo:
+
+| Dibujo | CPU, en % de un núcleo |
+|---|---|
+| GPU, onda redibujada en cada fotograma | 71-72 |
+| **GPU, onda guardada por tramos** | **14** |
+| Software, onda guardada por tramos | 25 |
+
+Para probar sin GPU: `gpu` a `0` en `VYNL.settings`. Motor de audio, con mezclador incluido:
+1,2-1,5 % del tiempo disponible con dos decks y 2,2-2,4 % con cuatro.

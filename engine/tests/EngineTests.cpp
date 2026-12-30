@@ -431,3 +431,120 @@ TEST_CASE("La forma de onda recoge los picos y el tramo final incompleto") {
     CHECK(w.points[2].min == -0.1f);
     CHECK(analyseWaveform(t, 0).points.empty());
 }
+
+namespace {
+float level(const std::vector<float>& x) { // eficaz de la segunda mitad
+    double sum = 0.0;
+    for (std::size_t i = x.size() / 2; i < x.size(); ++i) sum += x[i] * x[i];
+    return static_cast<float>(std::sqrt(sum / static_cast<double>(x.size() / 2)));
+}
+template <typename Setup>
+float relativeLevel(double hz, Setup setup) {
+    Engine e(1);
+    e.load(0, sine(hz, 96000));
+    e.play(0);
+    setup(e);
+    return level(run(e, 48000).data[0]) / (0.5f / std::numbers::sqrt2_v<float>);
+}
+}
+
+TEST_CASE("El ecualizador actua en su banda y respeta las demas") {
+    CHECK_THAT(relativeLevel(1000.0, [](Engine&) {}), WithinAbs(1.0, 1e-3));
+    CHECK(relativeLevel(40.0, [](Engine& e) { e.setEq(0, EqBand::low, -40.0f); }) < 0.03f);
+    CHECK(relativeLevel(5000.0, [](Engine& e) { e.setEq(0, EqBand::low, -40.0f); }) > 0.95f);
+    CHECK(relativeLevel(1000.0, [](Engine& e) { e.setEq(0, EqBand::mid, -40.0f); }) < 0.03f);
+    CHECK(relativeLevel(14000.0, [](Engine& e) { e.setEq(0, EqBand::high, -40.0f); }) < 0.05f);
+    CHECK(relativeLevel(60.0, [](Engine& e) { e.setEq(0, EqBand::high, -40.0f); }) > 0.95f);
+    CHECK_THAT(relativeLevel(30.0, [](Engine& e) { e.setEq(0, EqBand::low, 6.0f); }), WithinAbs(1.995, 0.1));
+}
+
+TEST_CASE("Ganancia y filtro") {
+    CHECK_THAT(relativeLevel(1000.0, [](Engine& e) { e.setTrim(0, -6.0f); }), WithinAbs(0.501, 0.01));
+    CHECK(relativeLevel(5000.0, [](Engine& e) { e.setFilter(0, -0.8f); }) < 0.05f);
+    CHECK(relativeLevel(50.0, [](Engine& e) { e.setFilter(0, -0.6f); }) > 0.9f);
+    CHECK(relativeLevel(60.0, [](Engine& e) { e.setFilter(0, 0.8f); }) < 0.05f);
+}
+
+TEST_CASE("Mover ecualizador, filtro y crossfader no produce chasquidos ni valores raros") {
+    Engine e(2);
+    e.load(0, sine(100.0, 480000));
+    e.play(0);
+    run(e, 4800);
+    float worst = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+        const float x = i % 2 == 0 ? 1.0f : -1.0f;
+        e.setEq(0, EqBand::low, x > 0 ? 6.0f : -40.0f);
+        e.setEq(0, EqBand::high, x > 0 ? -40.0f : 6.0f);
+        e.setFilter(0, x);
+        e.setCrossfader(x > 0 ? 1.0f : 0.0f);
+        const auto out = run(e, 2400);
+        for (const float s : out.data[0]) REQUIRE(std::isfinite(s));
+        worst = std::max(worst, biggestStep(out.data[0]));
+    }
+    CHECK(worst < 0.08f);
+}
+
+TEST_CASE("Crossfader: centro con los dos decks y extremos con uno") {
+    Engine e(2);
+    e.load(0, constant(0.2f, 96000));
+    e.load(1, constant(0.4f, 96000));
+    e.play(0);
+    e.play(1);
+    CHECK_THAT(run(e, 4800).last(0), WithinAbs(0.6, 1e-3));
+    e.setCrossfader(0.0f);
+    CHECK_THAT(run(e, 9600).last(0), WithinAbs(0.2, 1e-3));
+    e.setCrossfader(1.0f);
+    CHECK_THAT(run(e, 9600).last(0), WithinAbs(0.4, 1e-3));
+}
+
+TEST_CASE("El bucle repite sin deriva y saltar fuera lo quita") {
+    Engine e(1);
+    e.load(0, sine(100.0, 480000));
+    e.play(0);
+    REQUIRE(e.setLoop(0, 4800.0, 9600.0));
+    const auto out = run(e, 4800 + 4800 * 10 + 1000);
+    auto s = e.readDeck(0);
+    CHECK(s.looping);
+    CHECK_THAT(s.position, WithinAbs(5800.0, 0.01));
+    CHECK(biggestStep(out.data[0]) < 0.02f);
+    // Acortarlo con el cabezal más allá lo devuelve dentro.
+    e.setLoop(0, 4800.0, 5400.0);
+    run(e, 128);
+    CHECK(e.readDeck(0).position < 5400.0);
+    e.seek(0, 100000.0);
+    run(e, 128);
+    CHECK_FALSE(e.readDeck(0).looping);
+    e.setLoop(0, 100.0, 110.0); // demasiado corto
+    run(e, 128);
+    CHECK_FALSE(e.readDeck(0).looping);
+    CHECK_FALSE(e.setLoop(0, 500.0, 400.0));
+}
+
+TEST_CASE("Alinear golpes con tempos y rejillas distintos") {
+    Engine e(2);
+    e.load(0, constant(0.1f, 4800000));
+    e.load(1, constant(0.1f, 4800000, 44100.0));
+    run(e, 128);
+    e.setGrid(0, 1000.0, 48000.0 * 60.0 / 120.0);
+    const double mine = 44100.0 * 60.0 / 125.0;
+    e.setGrid(1, 333.0, mine);
+    e.setTempo(1, 120.0 / 125.0);
+    e.seek(0, 200000.0);
+    e.seek(1, 90000.0);
+    e.play(0);
+    e.play(1);
+    run(e, 9600);
+    const double before = e.readDeck(1).position;
+    REQUIRE(e.alignBeats(1, 0));
+    const auto gap = [&] {
+        const double a = (e.readDeck(0).position - 1000.0) / 24000.0, b = (e.readDeck(1).position - 333.0) / mine;
+        return a - b - std::round(a - b);
+    };
+    run(e, 128);
+    CHECK(std::abs(e.readDeck(1).position - before) <= 0.5 * mine + 200.0);
+    CHECK_THAT(gap(), WithinAbs(0.0, 1e-6));
+    run(e, 480000);
+    CHECK_THAT(gap(), WithinAbs(0.0, 1e-4));
+    CHECK_FALSE(e.alignBeats(1, 1));
+    CHECK_FALSE(e.setGrid(0, 0.0, 0.0));
+}

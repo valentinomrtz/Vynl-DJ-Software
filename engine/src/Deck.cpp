@@ -8,6 +8,8 @@ namespace {
 constexpr double kFadeSeconds = 0.004;
 // Margen, en frames, para considerar que el cabezal está sobre el punto de cue.
 constexpr double kCueTolerance = 1.0;
+// Un bucle más corto que el fundido de cada vuelta sonaría a zumbido.
+constexpr double kMinLoopSeconds = 0.01;
 
 float hermite(float a, float b, float c, float d, float t) noexcept {
     const float c1 = 0.5f * (c - a);
@@ -32,8 +34,19 @@ void Deck::load(const Track* track) noexcept {
     track_ = track;
     main_ = Voice{track, 0.0, 0.0f};
     cuePoint_ = 0.0;
+    looping_ = false;
     playing_ = false;
     cueHeld_ = false;
+}
+
+void Deck::setLoop(double start, double end) noexcept {
+    if (track_ == nullptr) return;
+    start = clampFrame(start);
+    end = clampFrame(end);
+    if (end - start < kMinLoopSeconds * track_->sampleRate) return;
+    loopStart_ = start;
+    loopEnd_ = end;
+    looping_ = true;
 }
 
 bool Deck::atEnd() const noexcept {
@@ -88,6 +101,7 @@ void Deck::seek(double frame) noexcept {
 void Deck::jump(double frame) noexcept {
     releaseToTail();
     main_.position = frame;
+    if (frame < loopStart_ || frame >= loopEnd_) looping_ = false; // saltar fuera del bucle lo quita
 }
 
 void Deck::releaseToTail() noexcept {
@@ -147,6 +161,9 @@ StereoSample Deck::next(double tempo) noexcept {
         out.left += s.left * main_.gain;
         out.right += s.right * main_.gain;
         main_.position += tempo * track_->sampleRate / outputRate_;
+
+        if (looping_ && main_.position >= loopEnd_)
+            jump(loopStart_ + std::fmod(main_.position - loopStart_, loopEnd_ - loopStart_));
 
         const auto end = static_cast<double>(track_->frames());
         if (main_.position >= end) {

@@ -1,11 +1,25 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <array>
 #include <vector>
 
 // Colores del perfil activo. Se leen al dibujar; los componentes que copian alguno lo
 // renuevan en lookAndFeelChanged().
 namespace theme {
-inline juce::Colour background, panel, cell, control, text, dimText, wave, play, cue, error;
+inline juce::Colour gap, background, panel, cell, control, high, text, dimText, faintText, play, cue, error;
+
+struct DeckColours {
+    juce::Colour main, dark, light;
+};
+inline std::array<DeckColours, 2> decks;
+inline std::array<juce::Colour, 6> heat;     // nivel, de menos a más
+inline std::array<juce::Colour, 8> hotCues;
+
+// Archivo, en los cuatro cortes de DESIGN.md.
+juce::Font body(float height);
+juce::Font strong(float height);
+juce::Font label(float height);
+juce::Font display(float height);
 
 struct Profile {
     juce::String id, name;
@@ -19,6 +33,10 @@ juce::String apply(const juce::String& id, juce::LookAndFeel& look);
 class Look : public juce::LookAndFeel_V4 {
 public:
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    juce::Font getTextButtonFont(juce::TextButton&, int) override { return body(14.0f); }
+    juce::Font getComboBoxFont(juce::ComboBox&) override { return body(14.0f); }
+    juce::Font getPopupMenuFont() override { return body(15.0f); }
+    juce::Font getLabelFont(juce::Label&) override { return body(14.0f); }
     void drawComboBox(juce::Graphics&, int width, int height, bool, int, int, int, int, juce::ComboBox&) override;
 };
 }

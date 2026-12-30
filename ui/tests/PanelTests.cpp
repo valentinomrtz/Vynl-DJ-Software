@@ -29,7 +29,7 @@ bool waitFor(Condition condition) {
 }
 
 // 100 tramas MP3 de silencio con basura detrás: JUCE estima que dura más de lo que dura.
-void testLongMp3(const juce::File& folder) {
+void testMp3(const juce::File& folder, bool withInfo) {
     juce::MemoryBlock data;
     for (int i = 0; i < 100; ++i) {
         const juce::uint8 header[] = {0xff, 0xfb, 0x90, 0x00};
@@ -37,14 +37,18 @@ void testLongMp3(const juce::File& folder) {
         data.append(std::array<char, 413>{}.data(), 413);
     }
     data.append(std::array<char, 8000>{}.data(), 8000);
+    if (withInfo) data.copyFrom("Info", 36, 4);
     const auto file = folder.getChildFile("largo.mp3");
     file.replaceWithData(data.getData(), data.getSize());
     TrackLoader loader;
     LoadResult result;
     bool done = false;
-    loader.load(file, [&](LoadResult r) { result = std::move(r); done = true; });
+    LocalTrack track;
+    track.file = file;
+    loader.load(track, [&](LoadResult r) { result = std::move(r); done = true; });
     check(waitFor([&] { return done; }) && result.error.isEmpty() && result.audio != nullptr
           && result.info->frames > 95 * 1152 && result.info->frames <= 101 * 1152, "MP3 con la duración mal estimada");
+    check(std::abs(result.info->traktorOffsetMs - (withInfo ? -26.122 : 0.0)) < 0.01, "desfase con los tiempos de Traktor");
 }
 
 void testPanel(const juce::String& base, const juce::File& folder, const juce::File& collection, const juce::File& captures) {
@@ -58,9 +62,10 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         spotify->session().login("id-bueno", {}, browser, never);
         SourcesComponent::Services services{std::move(spotify), makeSoundCloud(folder, base + "/sc", base + "/sca")};
         SourcesComponent panel(std::move(services), collection);
-        panel.setSize(1280, 356);
+        panel.setSize(1280, 340);
         juce::File loaded;
-        panel.onLoad = [&](const juce::File& f) { loaded = f; };
+        int loadedDeck = -1;
+        panel.onLoad = [&](int deck, const LocalTrack& t) { loaded = t.file; loadedDeck = deck; };
 
         const auto list = [&](const char* title) { return find<juce::ListBox>(panel, [&](auto& x) { return x.getTitle() == title; }); };
         const auto says = [&](const char* text) {
@@ -83,11 +88,22 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         auto* tracks = list("Canciones");
         tracks->selectRow(0);
         snap("spotify.png");
-        check(click(panel, "Cargar en el deck") && loaded.getFileName().startsWith("Rel"), "panel: carga el archivo local");
-        tracks->selectRow(1);
-        check(!click(panel, "Cargar en el deck") && click(panel, "Cargar la otra versión"), "panel: avisa si es otra versión");
-        tracks->selectRow(2);
-        check(!click(panel, "Cargar en el deck"), "panel: no carga lo que no está en el disco");
+        const auto press = [&](int row, int fromRight) { // toca A o B en una fila
+            loaded = {};
+            loadedDeck = -1;
+            const juce::Point<float> at(static_cast<float>(tracks->getVisibleRowWidth() - fromRight), 20.0f);
+            const auto now = juce::Time::getCurrentTime();
+            tracks->getListBoxModel()->listBoxItemClicked(row, juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at,
+                juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, tracks, tracks, now, at, now, 1, false));
+        };
+        press(0, 60);
+        check(loadedDeck == 0 && loaded.getFileName().startsWith("Rel"), "panel: A carga el archivo local");
+        press(1, 20);
+        check(loadedDeck == 1, "panel: B carga la otra versión");
+        press(2, 20);
+        check(loadedDeck == -1, "panel: no carga lo que no está en el disco");
+        press(0, 300);
+        check(loadedDeck == -1, "panel: tocar la fila no carga nada");
         // Pedir otra lista enseguida no debe mezclar resultados.
         playlists->selectRow(2);
         playlists->selectRow(0);

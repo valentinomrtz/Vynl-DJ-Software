@@ -1,11 +1,18 @@
 #pragma once
 #include <juce_core/juce_core.h>
+#include <array>
 #include <vector>
 
 struct LocalTrack {
-    juce::String title, artist;
+    juce::String title, artist, genre;
     juce::File file;
     double seconds = 0.0;
+    double bpm = 0.0;           // 0 = desconocido
+    double firstBeatMs = -1.0;  // origen de la rejilla; negativo = sin rejilla
+    int key = -1;               // véase vynl/Key.h
+    std::array<double, 8> hotCuesMs{-1, -1, -1, -1, -1, -1, -1, -1}; // negativo = vacío
+
+    bool hasGrid() const { return bpm > 0.0 && firstBeatMs >= 0.0; }
 };
 
 struct LocalCollection {

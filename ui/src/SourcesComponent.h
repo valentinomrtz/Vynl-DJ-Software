@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Controls.h"
 #include "services/RemoteSource.h"
 #include "services/TraktorCollection.h"
 #include "vynl/Matching.h"
@@ -13,7 +14,15 @@ public:
     SourcesComponent(Services services, const juce::File& traktorCollection);
     ~SourcesComponent() override;
 
-    std::function<void(const juce::File&)> onLoad;
+    struct Reference {
+        double bpm = 0.0; // 0 = nada con lo que comparar
+        int key = -1;
+    };
+    std::function<void(int deck, const LocalTrack&)> onLoad;
+    std::function<Reference()> reference; // para el filtro de compatibles
+
+    LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
+    void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
     void resized() override;
     void paint(juce::Graphics& g) override;
@@ -34,11 +43,13 @@ private:
         std::function<void(int, juce::Graphics&, int, int, bool)> draw;
         std::function<juce::String(int)> name;
         std::function<void(int)> selected, activated;
+        std::function<void(int, const juce::MouseEvent&)> clicked = [](int, const juce::MouseEvent&) {};
         int getNumRows() override { return count(); }
         void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool on) override { draw(row, g, w, h, on); }
         juce::String getNameForRow(int row) override { return name(row); }
         void selectedRowsChanged(int row) override { selected(row); }
         void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { activated(row); }
+        void listBoxItemClicked(int row, const juce::MouseEvent& e) override { clicked(row, e); }
         void returnKeyPressed(int row) override { activated(row); }
     };
     enum Source { local, spotify, soundcloud };
@@ -54,7 +65,9 @@ private:
     void filterLocal();
     void setRows(std::vector<RemoteTrack> tracks);
     void matchRows();
-    void loadRow(int row);
+    void loadRow(int row, int deck);
+    const LocalTrack* localTrack(int row) const;
+    void drawTrack(int row, juce::Graphics& g, int width, int height, bool selected);
     void updateButtons();
     void status(const juce::String& text, bool isError = false);
 
@@ -73,7 +86,9 @@ private:
     std::shared_ptr<std::atomic<bool>> cancelLogin_;
 
     List playlistModel_, trackModel_;
-    juce::TextButton tabs_[3], load_, open_, connect_, disconnect_, portal_, copy_;
+    Cell tabs_[3], compatible_{"Compatibles"}, open_, connect_, disconnect_{"Desconectar"}, portal_, copy_{"Copiar"};
+    std::array<juce::File, 2> loaded_;
+    juce::Rectangle<int> header_;
     juce::ListBox playlistBox_, trackBox_;
     juce::TextEditor search_, clientId_, clientSecret_;
     juce::Label status_, help_, redirect_;

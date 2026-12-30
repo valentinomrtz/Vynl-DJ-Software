@@ -1,119 +1,89 @@
 #include "DeckComponent.h"
-#include "Theme.h"
+#include <cmath>
+#include <numbers>
+#include "vynl/Key.h"
 
 namespace {
+constexpr std::array<int, 5> kLoopBeats{1, 2, 4, 8, 16};
+constexpr double kTempoRange = 10.0; // en %
+
+juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
+
 juce::String formatTime(double seconds) {
-    const int tenths = static_cast<int>(std::max(0.0, seconds) * 10.0);
-    return juce::String::formatted("%02d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10);
+    const int whole = static_cast<int>(std::max(0.0, seconds));
+    return juce::String(whole / 60) + ":" + juce::String(whole % 60).paddedLeft('0', 2);
 }
 }
 
-void HoldButton::buttonStateChanged() {
-    juce::TextButton::buttonStateChanged();
-    if (isDown() == held_) return;
-    held_ = isDown();
-    if (onHold) onHold(held_);
-}
-
-DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, int deck)
-    : engine_(engine), loader_(loader), deck_(deck) {
-    title_.setText("Deck " + juce::String(deck + 1), juce::dontSendNotification);
-    title_.setFont(juce::FontOptions(22.0f, juce::Font::bold));
-    title_.setMinimumHorizontalScale(0.7f);
-    time_.setFont(juce::FontOptions(22.0f));
-    time_.setJustificationType(juce::Justification::centredRight);
-    tempoText_.setText("Tempo 0.0 %", juce::dontSendNotification);
-    volumeText_.setText("Volumen", juce::dontSendNotification);
-    tempoText_.setJustificationType(juce::Justification::centred);
-    volumeText_.setJustificationType(juce::Justification::centred);
-    showStatus("Arrastra un archivo o pulsa Cargar", false);
-
-    load_.setButtonText("Cargar");
-    play_.setButtonText("Play");
-    cue_.setButtonText("Cue");
-    pfl_.setButtonText("Auriculares");
-    pfl_.setClickingTogglesState(true);
-
-    tempo_.setSliderStyle(juce::Slider::LinearVertical);
-    tempo_.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-    tempo_.setRange(-8.0, 8.0, 0.01);
-    tempo_.setDoubleClickReturnValue(true, 0.0);
-    volume_.setSliderStyle(juce::Slider::LinearVertical);
-    volume_.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-    volume_.setRange(0.0, 1.0);
-    volume_.setValue(1.0, juce::dontSendNotification);
-
-    for (auto* button : {static_cast<juce::Button*>(&load_), static_cast<juce::Button*>(&play_),
-                         static_cast<juce::Button*>(&cue_), static_cast<juce::Button*>(&pfl_)})
-        button->setWantsKeyboardFocus(false);
-
-    load_.onClick = [this] { chooseFile(); };
+DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, int deck)
+    : engine_(engine), loader_(loader), cues_(cues), deck_(deck), mirrored_(deck % 2 == 1),
+      detail_(WaveformView::Mode::detail, deck), overview_(WaveformView::Mode::overview, deck),
+      cue_("CUE", [] { return theme::cue; }), sync_("SYNC"),
+      tempo_("Tempo " + juce::String(deck == 0 ? "A" : "B"), true,
+             [index = static_cast<size_t>(deck) % 2] { return theme::decks[index].main; }, -kTempoRange, 0.0, kTempoRange) {
+    setOpaque(true);
+    const auto letter = juce::String(deck == 0 ? " A" : " B");
+    play_.setTitle("Play" + letter);
+    cue_.setTitle("Cue" + letter);
+    sync_.setTitle("Sync" + letter);
+    play_.setIcon(Cell::Icon::play);
+    play_.setFillWhenOn([] { return theme::play; });
     play_.onClick = [this] { togglePlay(); };
     cue_.onHold = [this](bool down) { cue(down); };
-    pfl_.onClick = [this] { engine_.setPfl(deck_, pfl_.getToggleState()); };
+    sync_.onClick = [this] { sync(); };
+    for (size_t i = 0; i < loops_.size(); ++i) {
+        loops_[i].setButtonText(juce::String(kLoopBeats[i]));
+        loops_[i].setTitle("Bucle de " + juce::String(kLoopBeats[i]) + letter);
+        loops_[i].setFillWhenOn([] { return theme::play; });
+        loops_[i].onClick = [this, i] { loop(kLoopBeats[i]); };
+        addAndMakeVisible(loops_[i]);
+    }
+    for (size_t i = 0; i < hotCues_.size(); ++i) {
+        hotCues_[i].setTitle("Hot cue " + juce::String(i + 1) + letter);
+        hotCues_[i].onClick = [this, i] { hotCue(i); };
+        hotCues_[i].onSecondary = [this, i] { clearHotCue(i); };
+        addAndMakeVisible(hotCues_[i]);
+    }
+    tempo_.setInverted(); // hacia abajo, más rápido, como en platos y controladoras
     tempo_.onValueChange = [this] {
         engine_.setTempo(deck_, 1.0 + tempo_.getValue() / 100.0);
-        tempoText_.setText(juce::String::formatted("Tempo %+.1f %%", tempo_.getValue()),
-                           juce::dontSendNotification);
+        repaint(tempoText_);
+        repaint(header_);
     };
-    volume_.onValueChange = [this] { engine_.setVolume(deck_, static_cast<float>(volume_.getValue())); };
     detail_.onSeek = overview_.onSeek = [this](double frame) { engine_.seek(deck_, frame); };
-
-    for (auto* c : std::initializer_list<juce::Component*>{&title_, &time_, &status_, &tempoText_,
-             &volumeText_, &detail_, &overview_, &load_, &play_, &pfl_, &cue_, &tempo_, &volume_})
+    for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &tempo_})
         addAndMakeVisible(c);
-    lookAndFeelChanged();
+    updateCells();
 }
 
-void DeckComponent::lookAndFeelChanged() {
-    play_.setColour(juce::TextButton::buttonOnColourId, theme::play);
-    pfl_.setColour(juce::TextButton::buttonOnColourId, theme::wave);
-    cue_.setColour(juce::TextButton::textColourOffId, theme::cue);
-    showStatus(status_.getText(), statusIsError_);
+double DeckComponent::bpmNow() const {
+    return track_ != nullptr ? track_->meta.bpm * (1.0 + tempo_.getValue() / 100.0) : 0.0;
 }
 
 void DeckComponent::showStatus(const juce::String& text, bool isError) {
+    status_ = text;
     statusIsError_ = isError;
-    status_.setText(text, juce::dontSendNotification);
-    status_.setColour(juce::Label::textColourId, isError ? theme::error : theme::dimText);
+    statusUntil_ = isError ? juce::Time::getMillisecondCounter() + 6000 : 0;
+    repaint(header_);
 }
 
-void DeckComponent::chooseFile() {
-    chooser_ = std::make_unique<juce::FileChooser>("Cargar un track", juce::File{}, loader_.wildcard());
-    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [safe = SafePointer(this)](const juce::FileChooser& chooser) {
-            const auto file = chooser.getResult();
-            if (safe != nullptr && file != juce::File{}) safe->loadFile(file);
-        });
-}
-
-void DeckComponent::loadFile(const juce::File& file) {
+void DeckComponent::load(const LocalTrack& track) {
     if (loading_ || pendingTrack_ != nullptr) return;
-    if (state_.playing) {
-        showStatus(juce::String::fromUTF8("El deck está sonando: páralo antes de cargar otro track"), true);
-        return;
-    }
+    if (state_.playing) return showStatus(utf8("Está sonando: páralo antes de cargar otro track"), true);
     loading_ = true;
-    load_.setEnabled(false);
-    showStatus("Cargando " + file.getFileName() + "...", false);
-    loader_.load(file, [safe = SafePointer(this)](LoadResult result) {
+    showStatus("Cargando " + (track.title.isNotEmpty() ? track.title : track.file.getFileName()) + "...", false);
+    loader_.load(track, [safe = SafePointer(this)](LoadResult result) {
         if (safe != nullptr) safe->finishLoad(std::move(result));
     });
 }
 
 void DeckComponent::finishLoad(LoadResult result) {
     loading_ = false;
-    load_.setEnabled(true);
-    if (result.error.isNotEmpty()) {
-        showStatus(result.error, true);
-        return;
-    }
+    if (result.error.isNotEmpty()) return showStatus(result.error, true);
     pendingId_ = result.audio.get();
     rejectedSeen_ = state_.rejectedLoads;
-    if (!engine_.load(deck_, std::move(result.audio))) {
-        showStatus("El motor de audio no responde. Revisa la salida en Audio", true);
-        return;
-    }
+    if (!engine_.load(deck_, std::move(result.audio)))
+        return showStatus("El motor de audio no responde. Revisa la salida en Audio", true);
     pendingTrack_ = std::move(result.info);
 }
 
@@ -122,15 +92,30 @@ void DeckComponent::confirmLoad() {
     if (state_.rejectedLoads != rejectedSeen_) {
         // El track anterior arrancó durante la carga.
         pendingTrack_.reset();
-        showStatus(juce::String::fromUTF8("El deck está sonando: páralo antes de cargar otro track"), true);
-        return;
+        return showStatus(utf8("Está sonando: páralo antes de cargar otro track"), true);
     }
     if (state_.track != pendingId_) return;
     track_ = std::move(pendingTrack_);
+    loopBeats_ = 0;
+
+    const auto& meta = track_->meta;
+    const auto toFrame = [this](double ms) { return ms * track_->sampleRate / 1000.0; };
+    marks_ = {};
+    if (meta.hasGrid()) {
+        marks_.framesPerBeat = track_->sampleRate * 60.0 / meta.bpm;
+        marks_.firstBeat = toFrame(meta.firstBeatMs + track_->traktorOffsetMs);
+        engine_.setGrid(deck_, marks_.firstBeat, marks_.framesPerBeat);
+    }
+    const auto own = cues_.find(meta.file);
+    for (size_t i = 0; i < 8; ++i) {
+        const double ms = own ? (*own)[i] : meta.hotCuesMs[i] < 0.0 ? -1.0 : meta.hotCuesMs[i] + track_->traktorOffsetMs;
+        marks_.hotCues[i] = ms < 0.0 ? -1.0 : std::min(toFrame(ms), static_cast<double>(track_->frames));
+    }
     detail_.setTrack(track_);
     overview_.setTrack(track_);
-    title_.setText(track_->title, juce::dontSendNotification);
-    showStatus(juce::String(track_->sampleRate / 1000.0, 1) + " kHz", false);
+    showStatus({}, false);
+    updateCells();
+    if (onTrackChanged) onTrackChanged();
 }
 
 bool DeckComponent::requireAudio() {
@@ -147,67 +132,210 @@ void DeckComponent::cue(bool down) {
     else if (requireAudio()) engine_.cuePress(deck_);
 }
 
+void DeckComponent::sync() {
+    if (track_ == nullptr || other_ == nullptr) return;
+    const double target = other_->bpmNow();
+    if (track_->meta.bpm <= 0.0 || target <= 0.0)
+        return showStatus(utf8("Sync necesita el BPM de los dos tracks"), true);
+    double ratio = target / track_->meta.bpm;
+    while (ratio > std::numbers::sqrt2) ratio *= 0.5; // 70 y 140 BPM van a la par
+    while (ratio < 1.0 / std::numbers::sqrt2) ratio *= 2.0;
+    const double percent = (ratio - 1.0) * 100.0;
+    if (std::abs(percent) > kTempoRange)
+        return showStatus(utf8("Demasiado lejos: haría falta un tempo de ") + juce::String(percent, 1) + " %", true);
+    tempo_.setValue(percent, juce::sendNotificationSync);
+    if (other_->state().playing) engine_.alignBeats(deck_, other_->deck_);
+}
+
+void DeckComponent::loop(int beats) {
+    if (track_ == nullptr || marks_.framesPerBeat <= 0.0) return;
+    if (state_.looping && loopBeats_ == beats) {
+        engine_.clearLoop(deck_);
+        return;
+    }
+    const double start = state_.looping ? state_.loopStart
+        : marks_.firstBeat + std::floor(beatAt(state_.position) + 0.05) * marks_.framesPerBeat;
+    if (start < 0.0) return;
+    if (engine_.setLoop(deck_, start, start + beats * marks_.framesPerBeat)) loopBeats_ = beats;
+}
+
+void DeckComponent::hotCue(size_t index) {
+    if (track_ == nullptr) return;
+    if (marks_.hotCues[index] >= 0.0) {
+        engine_.seek(deck_, marks_.hotCues[index]);
+        return;
+    }
+    marks_.hotCues[index] = state_.position;
+    saveHotCues();
+}
+
+void DeckComponent::clearHotCue(size_t index) {
+    if (track_ == nullptr || marks_.hotCues[index] < 0.0) return;
+    marks_.hotCues[index] = -1.0;
+    saveHotCues();
+}
+
+void DeckComponent::saveHotCues() {
+    CueStore::Cues list;
+    for (size_t i = 0; i < 8; ++i)
+        list[i] = marks_.hotCues[i] < 0.0 ? -1.0 : marks_.hotCues[i] * 1000.0 / track_->sampleRate;
+    if (!cues_.save(track_->meta.file, list)) showStatus("No se han podido guardar los hot cues", true);
+    updateCells();
+}
+
+void DeckComponent::updateCells() {
+    detail_.setMarks(marks_);
+    overview_.setMarks(marks_);
+    const bool loaded = track_ != nullptr;
+    for (auto* cell : {&play_, &cue_, &sync_}) cell->setEnabled(loaded);
+    for (auto& cell : loops_) cell.setEnabled(loaded && marks_.framesPerBeat > 0.0);
+    for (size_t i = 0; i < 8; ++i) {
+        const bool set = marks_.hotCues[i] >= 0.0;
+        hotCues_[i].setEnabled(loaded);
+        hotCues_[i].setBadge(juce::String(i + 1), set ? ColourSource([i] { return theme::hotCues[i]; }) : ColourSource());
+        hotCues_[i].setButtonText(set ? formatTime(marks_.hotCues[i] / track_->sampleRate) : juce::String());
+    }
+}
+
 void DeckComponent::refresh(bool audioRunning) {
     audioRunning_ = audioRunning;
     // Una orden de soltar perdida dejaría el cue enganchado.
     if (releasePending_) releasePending_ = !engine_.cueRelease(deck_);
+    const bool wasPlaying = state_.playing;
     state_ = engine_.readDeck(deck_);
     confirmLoad();
     // Si se pierde la salida, el track no debe arrancar solo cuando vuelva.
     if (!audioRunning_ && state_.playing) engine_.pause(deck_);
+    if (statusUntil_ != 0 && juce::Time::getMillisecondCounter() > statusUntil_) showStatus({}, false);
 
     play_.setToggleState(state_.playing, juce::dontSendNotification);
-    play_.setButtonText(state_.playing ? "Pausa" : "Play");
-
-    const float meter = std::max(state_.peak, meter_ * 0.9f);
-    if (std::abs(meter - meter_) > 0.001f) repaint(meterArea_);
-    meter_ = meter;
-
+    play_.setIcon(state_.playing ? Cell::Icon::pause : Cell::Icon::play);
+    for (size_t i = 0; i < loops_.size(); ++i)
+        loops_[i].setToggleState(state_.looping && loopBeats_ == kLoopBeats[i], juce::dontSendNotification);
+    if (wasPlaying != state_.playing) repaint(header_);
     if (track_ == nullptr) return;
-    detail_.setPosition(state_.position, state_.cuePoint);
-    overview_.setPosition(state_.position, state_.cuePoint);
-    const double remaining = static_cast<double>(track_->frames) - state_.position;
-    time_.setText(formatTime(state_.position / track_->sampleRate) + "  -"
-                      + formatTime(remaining / track_->sampleRate),
-                  juce::dontSendNotification);
+
+    detail_.setState(state_);
+    overview_.setState(state_);
+    const auto time = "-" + formatTime((static_cast<double>(track_->frames) - state_.position) / track_->sampleRate);
+    if (time != shownTime_) {
+        shownTime_ = time;
+        repaint(header_);
+    }
+}
+
+void DeckComponent::refreshPhase() {
+    if (track_ == nullptr || marks_.framesPerBeat <= 0.0) return;
+    const double beat = beatAt(state_.position);
+    const int inBar = static_cast<int>(((static_cast<std::int64_t>(std::floor(beat)) % 4) + 4) % 4);
+    float phase = 0.0f;
+    if (other_ != nullptr && other_->track_ != nullptr && other_->marks_.framesPerBeat > 0.0) {
+        const double difference = beat - other_->beatAt(other_->state_.position);
+        phase = static_cast<float>(difference - std::round(difference));
+    }
+    if (inBar != shownBeat_ || std::abs(phase - shownPhase_) > 0.004f) {
+        shownBeat_ = inBar;
+        shownPhase_ = phase;
+        repaint(phase_);
+    }
+}
+
+void DeckComponent::paintHeader(juce::Graphics& g) {
+    g.setColour(theme::background);
+    g.fillRect(header_);
+    auto area = header_.reduced(12, 7);
+    const auto side = [&](int width) { return mirrored_ ? area.removeFromLeft(width) : area.removeFromRight(width); };
+    const auto outer = mirrored_ ? juce::Justification::centredRight : juce::Justification::centredLeft;
+    const auto inner = mirrored_ ? juce::Justification::centredLeft : juce::Justification::centredRight;
+
+    g.setFont(theme::display(32.0f));
+    g.setColour(state_.playing ? theme::decks[static_cast<size_t>(mirrored_)].main : theme::faintText);
+    g.drawText(mirrored_ ? "B" : "A", side(38), inner);
+
+    const auto column = [&](int width, const juce::String& value, juce::Font font, const juce::String& caption) {
+        auto box = side(width);
+        side(12);
+        g.setColour(theme::text);
+        g.setFont(font);
+        g.drawText(value, box.removeFromTop(24), inner);
+        g.setColour(theme::dimText);
+        g.setFont(theme::label(11.0f));
+        g.drawText(caption, box, inner);
+    };
+    if (track_ != nullptr) {
+        const double bpm = bpmNow();
+        column(72, bpm > 0.0 ? juce::String(bpm, 2) : juce::String("--"), theme::strong(21.0f), "BPM");
+        column(34, juce::String(vynl::camelot(track_->meta.key)), theme::strong(16.0f), "Tono");
+        column(52, shownTime_, theme::strong(16.0f), "Restante");
+    }
+    g.setColour(theme::text);
+    g.setFont(theme::strong(16.0f));
+    g.drawText(track_ != nullptr ? track_->meta.title : juce::String(mirrored_ ? "Deck B" : "Deck A"), area.removeFromTop(24), outer);
+    g.setFont(theme::body(13.0f));
+    const auto second = status_.isNotEmpty() ? status_
+        : track_ != nullptr ? track_->meta.artist : utf8("Arrastra un archivo o pulsa ") + (mirrored_ ? "B" : "A") + " en la lista";
+    g.setColour(status_.isNotEmpty() && statusIsError_ ? theme::error : theme::dimText);
+    g.drawText(second, area, outer);
+}
+
+void DeckComponent::paintPhase(juce::Graphics& g) {
+    g.setColour(theme::background);
+    g.fillRect(phase_);
+    if (track_ == nullptr || marks_.framesPerBeat <= 0.0) return;
+    const auto area = phase_.toFloat();
+    for (int i = 0; i < 4; ++i) {
+        g.setColour(i == shownBeat_ ? theme::decks[static_cast<size_t>(mirrored_)].main : theme::high);
+        const float offset = 8.0f + static_cast<float>(i) * 16.0f;
+        g.fillRect(mirrored_ ? area.getRight() - 72.0f + static_cast<float>(i) * 16.0f : area.getX() + offset, area.getCentreY() - 2.5f, 13.0f, 5.0f);
+    }
+    // Desfase con el otro deck: en el centro, los golpes caen juntos.
+    const float half = std::min(110.0f, 0.25f * area.getWidth()), centre = area.getCentreX();
+    g.setColour(theme::high);
+    g.fillRect(centre - half, area.getCentreY() - 0.5f, 2.0f * half, 1.0f);
+    const float x = shownPhase_ * 2.0f * half;
+    g.setColour(std::abs(shownPhase_) < 0.02f ? theme::text : theme::cue);
+    g.fillRect(centre + std::min(0.0f, x) - 1.0f, area.getCentreY() - 3.0f, std::abs(x) + 2.0f, 6.0f);
 }
 
 void DeckComponent::paint(juce::Graphics& g) {
-    g.setColour(theme::panel);
-    g.fillRect(meterArea_);
-    const auto level = juce::jlimit(0.0f, 1.0f, meter_);
-    g.setColour(level >= 0.99f ? theme::error : theme::play);
-    g.fillRect(meterArea_.toFloat().removeFromBottom(level * static_cast<float>(meterArea_.getHeight())));
+    g.fillAll(theme::gap);
+    paintHeader(g);
+    paintPhase(g);
+    g.setColour(theme::background);
+    g.fillRect(tempo_.getBounds());
+    g.fillRect(tempoText_);
+    g.setColour(theme::text);
+    g.setFont(theme::label(12.0f));
+    g.drawText(juce::String::formatted("%+.2f", tempo_.getValue()), tempoText_, juce::Justification::centred);
 }
 
 void DeckComponent::resized() {
-    auto area = getLocalBounds().reduced(12);
+    auto area = getLocalBounds();
+    header_ = area.removeFromTop(56);
+    area.removeFromTop(1);
+    auto tempo = mirrored_ ? area.removeFromLeft(48) : area.removeFromRight(48);
+    mirrored_ ? area.removeFromLeft(1) : area.removeFromRight(1);
+    tempoText_ = tempo.removeFromBottom(24);
+    tempo_.setBounds(tempo);
+    phase_ = area.removeFromTop(14);
 
-    auto sliders = area.removeFromRight(210);
-    meterArea_ = sliders.removeFromRight(14);
-    sliders.removeFromRight(8);
-    auto volume = sliders.removeFromRight(88);
-    volumeText_.setBounds(volume.removeFromBottom(28));
-    volume_.setBounds(volume);
-    tempoText_.setBounds(sliders.removeFromBottom(28));
-    tempo_.setBounds(sliders);
-    area.removeFromRight(12);
-
-    auto header = area.removeFromTop(36);
-    time_.setBounds(header.removeFromRight(210));
-    title_.setBounds(header);
-    status_.setBounds(area.removeFromTop(26));
-    area.removeFromTop(6);
-
-    auto buttons = area.removeFromBottom(84);
-    const int width = (buttons.getWidth() - 30) / 4;
-    for (auto* b : {static_cast<juce::Component*>(&cue_), static_cast<juce::Component*>(&play_),
-                    static_cast<juce::Component*>(&pfl_), static_cast<juce::Component*>(&load_)}) {
-        b->setBounds(buttons.removeFromLeft(width));
-        buttons.removeFromLeft(10);
+    const auto row = [](juce::Rectangle<int> r, auto& cells, int count) {
+        for (int i = 0; i < count; ++i) {
+            const int width = (r.getWidth() - (count - 1 - i)) / (count - i);
+            cells[static_cast<size_t>(i)].setBounds(r.removeFromLeft(width));
+            r.removeFromLeft(1);
+        }
+    };
+    row(area.removeFromBottom(44), hotCues_, 8);
+    area.removeFromBottom(1);
+    auto transport = area.removeFromBottom(46);
+    for (auto* cell : {&play_, &cue_, &sync_}) {
+        cell->setBounds(transport.removeFromLeft(62));
+        transport.removeFromLeft(1);
     }
-    area.removeFromBottom(12);
-    overview_.setBounds(area.removeFromBottom(56));
-    area.removeFromBottom(8);
+    row(transport, loops_, 5);
+    area.removeFromBottom(1);
+    overview_.setBounds(area.removeFromBottom(34));
+    area.removeFromBottom(1);
     detail_.setBounds(area);
 }

@@ -115,8 +115,14 @@ preferencia de «reducir movimiento». Nada más se anima.
 ## Rendimiento
 
 Sin desenfoques, sombras ni transparencias grandes: todo son rectángulos planos, lo más barato de
-dibujar. Aun así, onda y vúmetros deben ir por GPU: la versión actual por software gasta un
-24-26 % de un núcleo ([rendimiento.md](docs/rendimiento.md)).
+dibujar. La onda se dibuja una vez por tramos y luego solo se desplaza
+([rendimiento.md](docs/rendimiento.md)).
+
+## Qué lleva ya la aplicación
+
+Los dos decks, el mezclador, la lista y los perfiles. La fila de FX, REC, key lock, carátulas,
+energía, «Solo ondas» y «Ampliar» siguen solo en el prototipo: no se dibuja ningún control que
+todavía no funcione. MAIN y auriculares están en la barra superior.
 
 ## Pendiente
 

@@ -22,6 +22,8 @@ public:
     void cuePress() noexcept;
     void cueRelease() noexcept;
     void seek(double frame) noexcept;
+    void setLoop(double start, double end) noexcept; // se ignora si es demasiado corto
+    void clearLoop() noexcept { looping_ = false; }
 
     StereoSample next(double tempo) noexcept;
 
@@ -32,6 +34,9 @@ public:
     bool playing() const noexcept { return playing_; }
     double position() const noexcept { return main_.position; }
     double cuePoint() const noexcept { return cuePoint_; }
+    bool looping() const noexcept { return looping_; }
+    double loopStart() const noexcept { return loopStart_; }
+    double loopEnd() const noexcept { return loopEnd_; }
 
 private:
     struct Voice {
@@ -54,6 +59,9 @@ private:
     // Lo que sonaba antes de un salto o una pausa se funde aquí para evitar chasquidos.
     std::array<Voice, 4> tails_{};
     double cuePoint_ = 0.0;
+    double loopStart_ = 0.0;
+    double loopEnd_ = 0.0;
+    bool looping_ = false;
     bool playing_ = false;
     bool cueHeld_ = false;
 };

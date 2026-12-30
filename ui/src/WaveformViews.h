@@ -1,31 +1,54 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <map>
 #include "TrackLoader.h"
+#include "vynl/Engine.h"
 
-// Forma de onda del track. En modo vista general se ve entera y tocar salta a ese punto;
-// en modo detalle el cabezal queda centrado y arrastrar mueve el track.
+// Lo que se dibuja sobre la onda, en frames del track.
+struct WaveMarks {
+    double firstBeat = 0.0, framesPerBeat = 0.0; // 0 = sin rejilla
+    std::array<double, 8> hotCues{-1, -1, -1, -1, -1, -1, -1, -1};
+    bool operator==(const WaveMarks&) const = default;
+};
+
+// Forma de onda por bandas. En modo vista general se ve entera y tocar salta a ese punto;
+// en modo detalle el cabezal queda centrado, arrastrar mueve el track y la rueda amplía.
 class WaveformView : public juce::Component {
 public:
     enum class Mode { overview, detail };
-    explicit WaveformView(Mode mode);
+    WaveformView(Mode mode, int deck);
 
     std::function<void(double frame)> onSeek;
 
     void setTrack(std::shared_ptr<const LoadedTrack> track);
-    void setPosition(double frame, double cueFrame);
+    void setMarks(const WaveMarks& marks);
+    void setState(const vynl::DeckState& state);
 
     void paint(juce::Graphics& g) override;
+    void resized() override { tiles_.clear(); }
+    void lookAndFeelChanged() override { tiles_.clear(); }
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
+    void mouseMagnify(const juce::MouseEvent& e, float scale) override;
 
 private:
     double framesPerPixel() const;
     double frameAtLeft() const;
     void requestSeek(double frame);
+    void zoom(double factor);
+    void drawWave(juce::Graphics& g);
+    juce::Image drawTile(std::int64_t index) const;
+    void drawGrid(juce::Graphics& g);
 
     const Mode mode_;
+    const size_t deck_;
     std::shared_ptr<const LoadedTrack> track_;
-    double position_ = 0.0;
-    double cue_ = 0.0;
+    WaveMarks marks_;
+    vynl::DeckState state_;
+    double zoom_ = 256.0; // frames por píxel en modo detalle
     double dragStart_ = 0.0;
+    // La onda se dibuja una vez por tramos y después solo se desplaza.
+    std::map<std::int64_t, juce::Image> tiles_;
+    float tileScale_ = 1.0f; // píxeles físicos por píxel lógico
 };

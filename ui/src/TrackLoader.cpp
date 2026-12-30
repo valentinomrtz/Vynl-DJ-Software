@@ -1,13 +1,28 @@
 #include "TrackLoader.h"
+#include <array>
 #include <cmath>
 #include <new>
+#include <string_view>
 
 namespace {
-constexpr int kDetailFrames = 128;
 constexpr int kOverviewPoints = 2000;
 // El track se guarda entero en memoria: una hora a 44,1 kHz ocupa ya unos 1,3 GB.
 constexpr double kMaxSeconds = 60.0 * 60.0;
 constexpr int kReadBlock = 1152; // una trama de MP3
+
+// La primera trama de muchos MP3 no es audio, sino una cabecera "Xing" o "Info". Traktor la
+// cuenta como silencio y JUCE la salta: sus tiempos se llevan una trama (docs/rejilla.md).
+bool startsWithInfoFrame(const juce::File& file) {
+    juce::FileInputStream in(file);
+    juce::uint8 id3[10]{};
+    if (!in.openedOk() || in.read(id3, 10) != 10) return false;
+    const bool tagged = id3[0] == 'I' && id3[1] == 'D' && id3[2] == '3';
+    in.setPosition(tagged ? 10 + ((id3[6] & 127) << 21 | (id3[7] & 127) << 14 | (id3[8] & 127) << 7 | (id3[9] & 127)) : 0);
+    std::array<char, 3000> data{};
+    const int size = in.read(data.data(), static_cast<int>(data.size()));
+    const std::string_view text(data.data(), static_cast<size_t>(std::max(0, size)));
+    return text.find("Xing") != std::string_view::npos || text.find("Info") != std::string_view::npos;
+}
 }
 
 TrackLoader::TrackLoader() : pool_(juce::ThreadPoolOptions{}.withThreadName("Carga de tracks")
@@ -17,14 +32,20 @@ TrackLoader::TrackLoader() : pool_(juce::ThreadPoolOptions{}.withThreadName("Car
 
 TrackLoader::~TrackLoader() { pool_.removeAllJobs(true, -1); }
 
-void TrackLoader::load(const juce::File& file, Callback callback) {
-    pool_.addJob([this, file, callback = std::move(callback)] {
+void TrackLoader::load(const LocalTrack& meta, Callback callback) {
+    pool_.addJob([this, meta, callback = std::move(callback)] {
         auto result = std::make_shared<LoadResult>();
         try {
-            *result = decode(file);
+            *result = decode(meta.file);
+            if (result->info != nullptr) {
+                auto info = std::make_shared<LoadedTrack>(*result->info);
+                info->meta = meta;
+                if (meta.title.isEmpty()) info->meta.title = meta.file.getFileNameWithoutExtension();
+                result->info = std::move(info);
+            }
         } catch (const std::bad_alloc&) {
             *result = {};
-            result->error = juce::String::fromUTF8("No hay memoria suficiente para cargar ") + file.getFileName();
+            result->error = juce::String::fromUTF8("No hay memoria suficiente para cargar ") + meta.file.getFileName();
         }
         juce::MessageManager::callAsync([result, callback] { callback(std::move(*result)); });
     });
@@ -74,10 +95,11 @@ LoadResult TrackLoader::decode(const juce::File& file) {
     }
 
     auto info = std::make_shared<LoadedTrack>();
-    info->title = file.getFileNameWithoutExtension();
     info->sampleRate = track->sampleRate;
     info->frames = track->frames();
-    info->detail = vynl::analyseWaveform(*track, kDetailFrames);
+    if (file.hasFileExtension("mp3") && startsWithInfoFrame(file))
+        info->traktorOffsetMs = -1000.0 * kReadBlock / track->sampleRate;
+    info->detail = vynl::analyseWaveform(*track, kDetailFramesPerPoint);
     info->overview = vynl::analyseWaveform(
         *track, std::max(1, static_cast<int>(track->frames() / kOverviewPoints)));
 

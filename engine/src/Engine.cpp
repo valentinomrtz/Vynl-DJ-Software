@@ -1,4 +1,5 @@
 #include "vynl/Engine.h"
+#include "ChannelStrip.h"
 #include "Deck.h"
 #include <algorithm>
 #include <array>
@@ -30,9 +31,13 @@ float limit(float x) noexcept { return std::clamp(x, -1.0f, 1.0f); }
 struct Engine::Channel {
     // Solo hilo de audio
     Deck deck;
+    ChannelStrip strip;
+    double firstBeat = 0.0;
+    double framesPerBeat = 0.0; // 0 = sin rejilla
     double tempoNow = 1.0;
     float volumeNow = 1.0f;
     float pflNow = 0.0f;
+    StripSettings settings;
     std::array<const Track*, kMaxTracksAlive> pending{};
     int pendingCount = 0;
 
@@ -40,6 +45,9 @@ struct Engine::Channel {
     std::atomic<double> tempo{1.0};
     std::atomic<float> volume{1.0f};
     std::atomic<bool> pfl{false};
+    std::atomic<float> trim{0.0f};
+    std::array<std::atomic<float>, 3> eq{};
+    std::atomic<float> filter{0.0f};
 
     // Audio -> control
     std::atomic<const Track*> track{nullptr};
@@ -47,6 +55,9 @@ struct Engine::Channel {
     std::atomic<bool> playing{false};
     std::atomic<double> position{0.0};
     std::atomic<double> cuePoint{0.0};
+    std::atomic<bool> looping{false};
+    std::atomic<double> loopStart{0.0};
+    std::atomic<double> loopEnd{0.0};
     std::atomic<float> peak{0.0f};
 };
 
@@ -63,11 +74,14 @@ void Engine::prepare(double sampleRate) {
     if (!(sampleRate > 0.0) || !std::isfinite(sampleRate))
         throw std::invalid_argument("Frecuencia de muestreo no válida");
     smoothing_ = static_cast<float>(1.0 - std::exp(-1.0 / (kSmoothingSeconds * sampleRate)));
-    for (auto& channel : channels_) channel->deck.prepare(sampleRate);
+    for (auto& channel : channels_) {
+        channel->deck.prepare(sampleRate);
+        channel->strip.prepare(sampleRate);
+    }
 }
 
-bool Engine::send(CommandType type, int deck, double value, const Track* track) {
-    return validDeck(deck) && commands_.push(Command{type, deck, value, track});
+bool Engine::send(CommandType type, int deck, double value, const Track* track, double second) {
+    return validDeck(deck) && commands_.push(Command{type, deck, value, second, track});
 }
 
 bool Engine::load(int deck, std::unique_ptr<const Track> track) {
@@ -87,6 +101,18 @@ bool Engine::cueRelease(int deck) { return send(CommandType::cueRelease, deck); 
 bool Engine::seek(int deck, double frame) {
     return std::isfinite(frame) && send(CommandType::seek, deck, frame);
 }
+bool Engine::setLoop(int deck, double start, double end) {
+    return std::isfinite(start) && std::isfinite(end) && end > start
+        && send(CommandType::setLoop, deck, start, nullptr, end);
+}
+bool Engine::clearLoop(int deck) { return send(CommandType::clearLoop, deck); }
+bool Engine::setGrid(int deck, double firstBeat, double framesPerBeat) {
+    return std::isfinite(firstBeat) && std::isfinite(framesPerBeat) && framesPerBeat > 0.0
+        && send(CommandType::setGrid, deck, firstBeat, nullptr, framesPerBeat);
+}
+bool Engine::alignBeats(int deck, int reference) {
+    return validDeck(reference) && reference != deck && send(CommandType::alignBeats, deck, reference);
+}
 
 void Engine::collect() {
     const Track* track = nullptr;
@@ -103,6 +129,17 @@ void Engine::setVolume(int deck, float level) {
 void Engine::setPfl(int deck, bool on) {
     if (validDeck(deck)) channels_[static_cast<std::size_t>(deck)]->pfl.store(on, std::memory_order_relaxed);
 }
+void Engine::setTrim(int deck, float db) {
+    if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->trim, db, -24.0f, 12.0f);
+}
+void Engine::setEq(int deck, EqBand band, float db) {
+    if (validDeck(deck))
+        storeClamped(channels_[static_cast<std::size_t>(deck)]->eq[static_cast<std::size_t>(band)], db, -40.0f, 6.0f);
+}
+void Engine::setFilter(int deck, float position) {
+    if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->filter, position, -1.0f, 1.0f);
+}
+void Engine::setCrossfader(float position) { storeClamped(crossfader_, position, 0.0f, 1.0f); }
 void Engine::setMasterGain(float level) { storeClamped(masterGain_, level, 0.0f, 1.0f); }
 void Engine::setCueGain(float level) { storeClamped(cueGain_, level, 0.0f, 1.0f); }
 void Engine::setCueMix(float mix) { storeClamped(cueMix_, mix, 0.0f, 1.0f); }
@@ -116,6 +153,8 @@ DeckState Engine::readDeck(int deck) {
     return {c.track.load(std::memory_order_relaxed), c.rejectedLoads.load(std::memory_order_relaxed),
             c.playing.load(std::memory_order_relaxed),
             c.position.load(std::memory_order_relaxed), c.cuePoint.load(std::memory_order_relaxed),
+            c.looping.load(std::memory_order_relaxed), c.loopStart.load(std::memory_order_relaxed),
+            c.loopEnd.load(std::memory_order_relaxed),
             c.peak.exchange(0.0f, std::memory_order_relaxed)};
 }
 
@@ -133,6 +172,7 @@ void Engine::apply(const Command& command) noexcept {
             if (const auto* old = deck.track())
                 channel.pending[static_cast<std::size_t>(channel.pendingCount++)] = old;
             deck.load(command.track);
+            channel.framesPerBeat = 0.0;
             break;
         case CommandType::play: deck.play(); break;
         case CommandType::pause: deck.pause(); break;
@@ -140,6 +180,22 @@ void Engine::apply(const Command& command) noexcept {
         case CommandType::cuePress: deck.cuePress(); break;
         case CommandType::cueRelease: deck.cueRelease(); break;
         case CommandType::seek: deck.seek(command.value); break;
+        case CommandType::setLoop: deck.setLoop(command.value, command.second); break;
+        case CommandType::clearLoop: deck.clearLoop(); break;
+        case CommandType::setGrid:
+            channel.firstBeat = command.value;
+            channel.framesPerBeat = command.second;
+            break;
+        case CommandType::alignBeats: {
+            const auto& other = *channels_[static_cast<std::size_t>(command.value)];
+            if (channel.framesPerBeat <= 0.0 || other.framesPerBeat <= 0.0 || other.deck.track() == nullptr) break;
+            const double mine = (deck.position() - channel.firstBeat) / channel.framesPerBeat;
+            const double theirs = (other.deck.position() - other.firstBeat) / other.framesPerBeat;
+            const double difference = theirs - mine;
+            channel.tempoNow = channel.tempo.load(std::memory_order_relaxed);
+            deck.seek(deck.position() + (difference - std::round(difference)) * channel.framesPerBeat);
+            break;
+        }
     }
 }
 
@@ -164,6 +220,13 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
     const float masterGain = masterGain_.load(std::memory_order_relaxed);
     const float cueGain = cueGain_.load(std::memory_order_relaxed);
     const float cueMix = cueMix_.load(std::memory_order_relaxed);
+    const float crossfader = crossfader_.load(std::memory_order_relaxed);
+    for (auto& pointer : channels_) {
+        auto& c = *pointer;
+        c.settings.trim = c.trim.load(std::memory_order_relaxed);
+        for (std::size_t b = 0; b < 3; ++b) c.settings.eq[b] = c.eq[b].load(std::memory_order_relaxed);
+        c.settings.filter = c.filter.load(std::memory_order_relaxed);
+    }
     const bool split = channelCount == 2
         && twoChannelMode_.load(std::memory_order_relaxed) == TwoChannelMode::splitCue;
 
@@ -174,17 +237,21 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
     for (int i = 0; i < frames; ++i) {
         StereoSample master, cue;
 
-        for (auto& pointer : channels_) {
-            auto& c = *pointer;
+        approach(crossfaderNow_, crossfader, smoothing_);
+
+        for (std::size_t index = 0; index < channels_.size(); ++index) {
+            auto& c = *channels_[index];
             approach(c.tempoNow, c.tempo.load(std::memory_order_relaxed), smoothing_);
             approach(c.volumeNow, c.volume.load(std::memory_order_relaxed), smoothing_);
             approach(c.pflNow, c.pfl.load(std::memory_order_relaxed) ? 1.0f : 0.0f, smoothing_);
 
-            const auto s = c.deck.next(c.tempoNow);
+            const auto s = c.strip.process(c.deck.next(c.tempoNow), c.settings);
             const float left = s.left * c.volumeNow;
             const float right = s.right * c.volumeNow;
-            master.left += left;
-            master.right += right;
+            const float side = index == 0 ? 1.0f - crossfaderNow_ : index == 1 ? crossfaderNow_ : 1.0f;
+            const float fade = std::min(1.0f, 2.0f * side);
+            master.left += left * fade;
+            master.right += right * fade;
             cue.left += s.left * c.pflNow; // antes del fader
             cue.right += s.right * c.pflNow;
 
@@ -226,6 +293,9 @@ void Engine::process(float* const* outputs, int channelCount, int frames) noexce
         c.playing.store(c.deck.playing(), std::memory_order_relaxed);
         c.position.store(c.deck.position(), std::memory_order_relaxed);
         c.cuePoint.store(c.deck.cuePoint(), std::memory_order_relaxed);
+        c.looping.store(c.deck.looping(), std::memory_order_relaxed);
+        c.loopStart.store(c.deck.loopStart(), std::memory_order_relaxed);
+        c.loopEnd.store(c.deck.loopEnd(), std::memory_order_relaxed);
     }
 }
 

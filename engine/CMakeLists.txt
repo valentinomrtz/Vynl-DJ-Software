@@ -1,5 +1,5 @@
 # El motor no puede depender de JUCE, de la interfaz ni de la plataforma.
-add_library(vynl_engine STATIC src/Deck.cpp src/Engine.cpp src/Waveform.cpp)
+add_library(vynl_engine STATIC src/ChannelStrip.cpp src/Deck.cpp src/Engine.cpp src/Waveform.cpp)
 target_include_directories(vynl_engine PUBLIC include)
 if(MSVC)
   target_compile_options(vynl_engine PRIVATE /W4 /WX /permissive- /utf-8)

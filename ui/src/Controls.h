@@ -1,0 +1,73 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "Theme.h"
+
+// Controles dibujados según DESIGN.md. El color se pide al dibujar para que el cambio de
+// perfil sea inmediato.
+using ColourSource = std::function<juce::Colour()>;
+
+class Knob : public juce::Slider {
+public:
+    Knob(const juce::String& label, const juce::String& accessibleName, ColourSource colour, double low, double reset, double high);
+    void paint(juce::Graphics& g) override;
+
+private:
+    juce::String label_;
+    ColourSource colour_;
+    double reset_;
+};
+
+class Fader : public juce::Slider {
+public:
+    Fader(const juce::String& accessibleName, bool vertical, ColourSource colour, double low, double reset, double high);
+    void setInverted() { inverted_ = true; } // el máximo, abajo
+    double valueToProportionOfLength(double value) override {
+        const double p = juce::Slider::valueToProportionOfLength(value);
+        return inverted_ ? 1.0 - p : p;
+    }
+    double proportionOfLengthToValue(double p) override {
+        return juce::Slider::proportionOfLengthToValue(inverted_ ? 1.0 - p : p);
+    }
+    void paint(juce::Graphics& g) override;
+
+private:
+    ColourSource colour_;
+    bool inverted_ = false;
+};
+
+// Botón plano. Con el color de relleno, el texto pasa a negro.
+class Cell : public juce::Button {
+public:
+    enum class Icon { none, play, pause, headphones };
+
+    explicit Cell(const juce::String& text = {}, ColourSource colour = {});
+    void setIcon(Icon icon);
+    void setFillWhenOn(ColourSource colour) { fill_ = std::move(colour); }
+    // Distintivo numerado de los hot cues.
+    void setBadge(const juce::String& badge, ColourSource colour);
+
+    std::function<void(bool down)> onHold; // pulsar y soltar
+    std::function<void()> onSecondary;     // botón derecho
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool down) override;
+    void buttonStateChanged() override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+
+    ColourSource colour_, fill_, badgeColour_;
+    juce::String badge_;
+    Icon icon_ = Icon::none;
+    bool held_ = false;
+};
+
+class Meter : public juce::Component {
+public:
+    Meter() { setInterceptsMouseClicks(false, false); }
+    void push(float peak); // una vez por fotograma
+    void paint(juce::Graphics& g) override;
+
+private:
+    float level_ = 0.0f, hold_ = 0.0f;
+    int holdFrames_ = 0, drawn_ = -1, drawnHold_ = -1;
+};

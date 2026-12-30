@@ -3,46 +3,22 @@
 #include "Theme.h"
 
 namespace {
-constexpr int kDecks = 1; // fase 1; el motor admite más
+constexpr int kDecks = 2;
+constexpr int kTopBar = 58;
 constexpr auto kDeviceKey = "audioDevice";
 constexpr auto kProfileKey = "colourProfile";
+juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 }
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
-    : settings_(settings), look_(look), engine_(kDecks), sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
+    : settings_(settings), look_(look), engine_(kDecks),
+      cues_(settings.getFile().getSiblingFile("hotcues.json")), mixer_(engine_),
+      master_("MAIN", utf8("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
+      cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
+      cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
+      split_("DIVIDIR"), audio_("Audio"),
+      sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
                traktor::findCollection()) {
-    for (int i = 0; i < kDecks; ++i)
-        addAndMakeVisible(decks_.add(new DeckComponent(engine_, loader_, i)));
-
-    const auto setUp = [this](juce::Slider& slider, juce::Label& label, const char* text, double value) {
-        slider.setSliderStyle(juce::Slider::LinearHorizontal);
-        slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-        slider.setRange(0.0, 1.0);
-        slider.setValue(value, juce::dontSendNotification);
-        label.setText(juce::String::fromUTF8(text), juce::dontSendNotification);
-        addAndMakeVisible(slider);
-        addAndMakeVisible(label);
-    };
-    setUp(master_, masterText_, "Máster", 0.8);
-    setUp(cueGain_, cueGainText_, "Auriculares", 0.5);
-    setUp(cueMix_, cueMixText_, "Mezcla cue / máster", 0.0);
-    master_.onValueChange = [this] { engine_.setMasterGain(static_cast<float>(master_.getValue())); };
-    cueGain_.onValueChange = [this] { engine_.setCueGain(static_cast<float>(cueGain_.getValue())); };
-    cueMix_.onValueChange = [this] { engine_.setCueMix(static_cast<float>(cueMix_.getValue())); };
-    master_.onValueChange();
-    cueGain_.onValueChange();
-    cueMix_.onValueChange();
-
-    split_.setButtonText(juce::String::fromUTF8("Dividir: máster izq. / cue der."));
-    split_.onClick = [this] { updateRouting(); };
-    audio_.setButtonText("Audio...");
-    audio_.onClick = [this] { showAudioSettings(); };
-    split_.setWantsKeyboardFocus(false);
-    audio_.setWantsKeyboardFocus(false);
-    for (auto* c : std::initializer_list<juce::Component*>{&deviceText_, &split_, &audio_, &profile_, &sources_})
-        addAndMakeVisible(c);
-
-    sources_.onLoad = [this](const juce::File& file) { loadFile(file); };
     const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
     for (int i = 0; i < static_cast<int>(theme::profiles().size()); ++i) {
         const auto& profile = theme::profiles()[static_cast<size_t>(i)];
@@ -53,10 +29,45 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     profile_.setWantsKeyboardFocus(false);
     profile_.onChange = [this] { chooseProfile(profile_.getSelectedItemIndex()); };
 
+    for (int i = 0; i < kDecks; ++i) {
+        auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, i));
+        deck->onFileDropped = [this, i](const juce::File& file) { loadFile(i, file); };
+        deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
+        addAndMakeVisible(deck);
+    }
+    decks_[0]->setOther(*decks_[1]);
+    decks_[1]->setOther(*decks_[0]);
+    sources_.onLoad = [this](int deck, const LocalTrack& track) { decks_[deck]->load(track); };
+    sources_.reference = [this]() -> SourcesComponent::Reference {
+        // El que suena; si no suena ninguno, el que tenga algo cargado.
+        for (const bool mustPlay : {true, false})
+            for (auto* deck : decks_)
+                if (deck->track() != nullptr && (deck->state().playing || !mustPlay)) return {deck->bpmNow(), deck->track()->key};
+        return {};
+    };
+
+    master_.onValueChange = [this] { engine_.setMasterGain(static_cast<float>(master_.getValue())); };
+    cueGain_.onValueChange = [this] { engine_.setCueGain(static_cast<float>(cueGain_.getValue())); };
+    cueMix_.onValueChange = [this] { engine_.setCueMix(static_cast<float>(cueMix_.getValue())); };
+    master_.onValueChange();
+    cueGain_.onValueChange();
+    cueMix_.onValueChange();
+    split_.setClickingTogglesState(true);
+    split_.setTitle(utf8("Dividir: máster a la izquierda y cue a la derecha"));
+    split_.onClick = [this] { updateRouting(); };
+    audio_.onClick = [this] { showAudioSettings(); };
+    for (auto* c : std::initializer_list<juce::Component*>{&mixer_, &master_, &cueGain_, &cueMix_, &split_, &audio_, &profile_, &sources_})
+        addAndMakeVisible(c);
+
+    logo_ = juce::Drawable::parseSVGPath(
+        "M0 0h9l6.5 13L22 0h9L20.500 20h-10zM32 0h9.500l6 7 6-7H63L51.700 12.600V20h-8.400v-7.400z"
+        "M66 20V0h8.500l11 11.500V0H94v20h-8.500l-11-11.500V20zM98 0h8.400v13.500H118V20H98z");
+    setOpaque(true);
     setWantsKeyboardFocus(true);
     setSize(1280, 800);
+    if (settings_.getBoolValue("gpu", true)) gpu_.attachTo(*this);
 
-    deviceText_.setText("Abriendo la salida de audio...", juce::dontSendNotification);
+    showDevice("Abriendo la salida de audio...", false);
     updateRouting();
     // Abrir la salida puede tardar segundos (JUCE sondea los formatos): primero se ve la ventana.
     juce::Timer::callAfterDelay(100, [safe = SafePointer(this)] {
@@ -72,7 +83,6 @@ void MainComponent::chooseProfile(int index) {
         window->sendLookAndFeelChange();
         window->repaint();
     }
-    timerCallback(); // color del texto de la tarjeta
 }
 
 void MainComponent::openAudio() {
@@ -91,10 +101,15 @@ void MainComponent::refresh() {
         const juce::SpinLock::ScopedTryLockType lock(engineLock_);
         if (lock.isLocked()) engine_.process(nullptr, 0, 0);
     }
-    for (auto* deck : decks_) deck->refresh(audioRunning_);
+    for (int i = 0; i < kDecks; ++i) {
+        decks_[i]->refresh(audioRunning_);
+        mixer_.refresh(i, decks_[i]->state());
+    }
+    for (auto* deck : decks_) deck->refreshPhase(); // con los dos decks ya leídos
 }
 
 MainComponent::~MainComponent() {
+    gpu_.detach();
     audioDialog_.deleteAndZero(); // usa devices_: tiene que irse antes
     devices_.removeAudioCallback(this);
     devices_.removeChangeListener(this);
@@ -156,30 +171,37 @@ void MainComponent::updateRouting() {
     chooseOutputs();
     auto* device = devices_.getCurrentAudioDevice();
     const int outputs = device != nullptr ? device->getActiveOutputChannels().countNumberOfSetBits() : 0;
-    split_.setVisible(outputs == 2);
+    if (split_.isVisible() != (outputs == 2)) {
+        split_.setVisible(outputs == 2);
+        resized();
+        repaint();
+    }
     engine_.setTwoChannelMode(split_.getToggleState() ? vynl::TwoChannelMode::splitCue
                                                       : vynl::TwoChannelMode::masterStereo);
 }
 
+void MainComponent::showDevice(const juce::String& text, bool failed) {
+    if (text == deviceText_ && failed == deviceFailed_) return;
+    deviceText_ = text;
+    deviceFailed_ = failed;
+    repaint(deviceArea_);
+}
+
 void MainComponent::timerCallback() {
     engine_.collect();
-    auto* device = devices_.getCurrentAudioDevice();
-    if (device == nullptr) {
-        deviceText_.setText(deviceError_.isNotEmpty() ? deviceError_ : "Sin salida de audio: elige una en Audio",
-                            juce::dontSendNotification);
-        deviceText_.setColour(juce::Label::textColourId, theme::error);
-        return;
+    if (const auto now = juce::Time::getCurrentTime().toString(false, true, false, true); now != clock_) {
+        clock_ = now;
+        repaint(clockArea_);
     }
+    auto* device = devices_.getCurrentAudioDevice();
+    if (device == nullptr)
+        return showDevice(deviceError_.isNotEmpty() ? deviceError_ : "Sin salida de audio: elige una en Audio", true);
     const double ms = 1000.0 * device->getCurrentBufferSizeSamples() / device->getCurrentSampleRate();
     const int xruns = device->getXRunCount();
-    deviceText_.setText(
-        device->getName() + " (" + device->getTypeName() + ")  |  "
-            + juce::String(device->getActiveOutputChannels().countNumberOfSetBits()) + " canales  |  "
-            + juce::String(device->getCurrentBufferSizeSamples()) + " muestras, " + juce::String(ms, 1)
-            + " ms  |  CPU audio " + juce::String(100.0 * devices_.getCpuUsage(), 1) + " %"
-            + (xruns >= 0 ? "  |  Cortes " + juce::String(xruns) : juce::String()),
-        juce::dontSendNotification);
-    deviceText_.setColour(juce::Label::textColourId, theme::dimText);
+    showDevice(device->getName() + "\n" + juce::String(device->getActiveOutputChannels().countNumberOfSetBits()) + " canales, "
+                   + juce::String(ms, 1) + " ms, CPU " + juce::String(juce::roundToInt(100.0 * devices_.getCpuUsage())) + " %"
+                   + (xruns > 0 ? ", " + juce::String(xruns) + " cortes" : juce::String()),
+               false);
 }
 
 void MainComponent::showAudioSettings() {
@@ -205,28 +227,47 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     return true;
 }
 
-void MainComponent::paint(juce::Graphics& g) { g.fillAll(theme::background); }
+void MainComponent::paint(juce::Graphics& g) {
+    g.fillAll(theme::gap);
+    g.setColour(theme::background);
+    g.fillRect(getLocalBounds().removeFromTop(kTopBar));
+    const juce::Rectangle<float> logo(16.0f, 0.5f * (kTopBar - 20.0f), 118.0f, 20.0f);
+    g.setColour(theme::text);
+    g.fillPath(logo_, juce::AffineTransform::translation(logo.getPosition()));
+    g.setColour(theme::background);
+    for (const float y : {5.7f, 9.5f, 13.3f}) g.fillRect(logo.getX(), logo.getY() + y, logo.getWidth(), 1.1f);
+
+    g.setFont(theme::body(12.0f));
+    g.setColour(deviceFailed_ ? theme::error : theme::dimText);
+    g.drawFittedText(deviceText_, deviceArea_, juce::Justification::centredLeft, 2);
+    g.setColour(theme::text);
+    g.setFont(theme::strong(15.0f));
+    g.drawText(clock_, clockArea_, juce::Justification::centred);
+}
 
 void MainComponent::resized() {
     auto area = getLocalBounds();
-    auto footer = area.removeFromBottom(36).reduced(12, 4);
-    deviceText_.setBounds(footer);
+    auto top = area.removeFromTop(kTopBar);
+    const auto cell = [&top](juce::Component& c, int width) {
+        c.setBounds(top.removeFromRight(width));
+        top.removeFromRight(1);
+    };
+    cell(audio_, 72);
+    cell(profile_, 140);
+    clockArea_ = top.removeFromRight(64);
+    if (split_.isVisible()) cell(split_, 76);
+    top.removeFromRight(6);
+    for (auto* knob : {&cueMix_, &cueGain_, &master_}) knob->setBounds(top.removeFromRight(62).reduced(0, 3));
+    top.removeFromLeft(152);
+    deviceArea_ = top.reduced(4, 6);
+    area.removeFromTop(1);
 
-    auto mixer = area.removeFromBottom(76).reduced(12, 8);
-    audio_.setBounds(mixer.removeFromRight(110));
-    mixer.removeFromRight(10);
-    profile_.setBounds(mixer.removeFromRight(150));
-    mixer.removeFromRight(10);
-    split_.setBounds(mixer.removeFromRight(230));
-    const int width = mixer.getWidth() / 3;
-    for (auto [slider, label] : {std::pair{&master_, &masterText_}, std::pair{&cueGain_, &cueGainText_},
-                                 std::pair{&cueMix_, &cueMixText_}}) {
-        auto column = mixer.removeFromLeft(width);
-        label->setBounds(column.removeFromTop(22));
-        slider->setBounds(column);
-    }
-
-    sources_.setBounds(area.removeFromBottom(area.getHeight() * 52 / 100));
-    const int height = area.getHeight() / decks_.size();
-    for (auto* deck : decks_) deck->setBounds(area.removeFromTop(height));
+    auto decks = area.removeFromTop(juce::jlimit(330, 470, area.getHeight() * 54 / 100));
+    area.removeFromTop(1);
+    sources_.setBounds(area);
+    constexpr int mixer = 238;
+    const int width = (decks.getWidth() - mixer) / 2;
+    decks_[0]->setBounds(decks.removeFromLeft(width - 1));
+    decks_[1]->setBounds(decks.removeFromRight(width - 1));
+    mixer_.setBounds(decks.reduced(1, 0));
 }

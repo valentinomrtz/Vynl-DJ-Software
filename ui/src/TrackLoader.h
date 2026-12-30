@@ -3,13 +3,17 @@
 #include <juce_events/juce_events.h>
 #include <functional>
 #include <memory>
+#include "services/TraktorCollection.h"
 #include "vynl/Track.h"
 #include "vynl/Waveform.h"
 
+constexpr int kDetailFramesPerPoint = 128;
+
 struct LoadedTrack {
-    juce::String title;
+    LocalTrack meta;
     double sampleRate = 0.0;
     std::int64_t frames = 0;
+    double traktorOffsetMs = 0.0; // lo que hay que sumar a los tiempos de Traktor
     vynl::Waveform detail;
     vynl::Waveform overview;
 };
@@ -29,7 +33,7 @@ public:
     ~TrackLoader();
 
     // El callback llega en el hilo de mensajes.
-    void load(const juce::File& file, Callback callback);
+    void load(const LocalTrack& track, Callback callback);
     juce::String wildcard() const { return formats_.getWildcardForAllFormats(); }
 
 private:

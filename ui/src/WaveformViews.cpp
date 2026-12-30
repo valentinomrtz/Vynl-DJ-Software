@@ -1,71 +1,165 @@
 #include "WaveformViews.h"
+#include <cmath>
 #include "Theme.h"
 
 namespace {
-constexpr double kDetailFramesPerPixel = 256.0;
+constexpr int kTileWidth = 512; // píxeles físicos
 }
 
-WaveformView::WaveformView(Mode mode) : mode_(mode) { setOpaque(true); }
+WaveformView::WaveformView(Mode mode, int deck) : mode_(mode), deck_(static_cast<size_t>(deck) % 2) {
+    setOpaque(true);
+    setTitle((mode == Mode::detail ? "Onda " : "Vista general ") + juce::String::charToString(static_cast<juce::juce_wchar>('A' + deck)));
+}
 
 void WaveformView::setTrack(std::shared_ptr<const LoadedTrack> track) {
     track_ = std::move(track);
-    position_ = cue_ = 0.0;
+    tiles_.clear();
+    state_ = {};
     repaint();
 }
 
-void WaveformView::setPosition(double frame, double cueFrame) {
-    if (juce::exactlyEqual(frame, position_) && juce::exactlyEqual(cueFrame, cue_)) return;
-    position_ = frame;
-    cue_ = cueFrame;
+void WaveformView::setMarks(const WaveMarks& marks) {
+    if (marks == marks_) return;
+    marks_ = marks;
+    repaint();
+}
+
+void WaveformView::setState(const vynl::DeckState& s) {
+    const auto same = [](double a, double b) { return juce::exactlyEqual(a, b); };
+    // La vista general solo cambia cuando el cabezal avanza medio píxel.
+    const bool moved = mode_ == Mode::detail ? !same(s.position, state_.position)
+                                             : std::abs(s.position - state_.position) > 0.5 * framesPerPixel();
+    const bool changed = moved || !same(s.cuePoint, state_.cuePoint) || s.looping != state_.looping
+        || !same(s.loopStart, state_.loopStart) || !same(s.loopEnd, state_.loopEnd);
+    if (!changed) return;
+    state_ = s;
     repaint();
 }
 
 double WaveformView::framesPerPixel() const {
-    if (mode_ == Mode::detail || track_ == nullptr) return kDetailFramesPerPixel;
+    if (mode_ == Mode::detail || track_ == nullptr) return zoom_;
     return static_cast<double>(track_->frames) / std::max(1, getWidth());
 }
 
 double WaveformView::frameAtLeft() const {
-    return mode_ == Mode::detail ? position_ - 0.5 * getWidth() * framesPerPixel() : 0.0;
+    return mode_ == Mode::detail ? state_.position - 0.5 * getWidth() * framesPerPixel() : 0.0;
+}
+
+juce::Image WaveformView::drawTile(std::int64_t index) const {
+    const bool detail = mode_ == Mode::detail;
+    const auto& wave = detail ? track_->detail : track_->overview;
+    const auto size = static_cast<std::int64_t>(wave.points.size());
+    const double perColumn = framesPerPixel() / tileScale_ / wave.framesPerPoint;
+    const int height = juce::roundToInt(static_cast<float>(getHeight()) * tileScale_);
+    const float middle = 0.5f * static_cast<float>(height);
+    const float reach = middle - (detail ? 6.0f : 2.0f) * tileScale_;
+
+    std::array<juce::RectangleList<float>, 3> bars;
+    for (int x = 0; x < kTileWidth; ++x) {
+        const auto column = static_cast<double>(index * kTileWidth + x);
+        const auto start = static_cast<std::int64_t>(column * perColumn);
+        const auto end = std::min(size, std::max(start + 1, static_cast<std::int64_t>((column + 1.0) * perColumn)));
+        if (start < 0 || start >= size) continue;
+        std::array<float, 3> peak{};
+        for (auto i = start; i < end; ++i) {
+            const auto& point = wave.points[static_cast<size_t>(i)];
+            peak = {std::max(peak[0], point.low), std::max(peak[1], point.mid), std::max(peak[2], point.high)};
+        }
+        constexpr std::array<float, 3> gain{1.7f, 0.8f, 0.7f};
+        for (size_t band = 0; band < 3; ++band) {
+            const float half = std::max(band == 1 ? 0.5f : 0.0f, std::min(1.0f, peak[band] * gain[band]) * reach);
+            if (half > 0.4f) bars[band].addWithoutMerging({static_cast<float>(x), middle - half, 1.0f, 2.0f * half});
+        }
+    }
+    juce::Image image(juce::Image::RGB, kTileWidth, std::max(1, height), false);
+    juce::Graphics g(image);
+    g.fillAll(theme::panel);
+    const auto& deck = theme::decks[deck_];
+    const std::array<juce::Colour, 3> colours{deck.dark, deck.main, deck.light};
+    for (size_t band = 0; band < 3; ++band) {
+        g.setColour(detail ? colours[band] : theme::panel.interpolatedWith(colours[band], 0.8f));
+        g.fillRectList(bars[band]);
+    }
+    return image;
+}
+
+void WaveformView::drawWave(juce::Graphics& g) {
+    if (const float scale = g.getInternalContext().getPhysicalPixelScaleFactor(); !juce::approximatelyEqual(scale, tileScale_)) {
+        tileScale_ = scale;
+        tiles_.clear();
+    }
+    // En píxeles físicos enteros: cada tramo se copia tal cual, sin remuestrear.
+    const auto left = static_cast<std::int64_t>(std::llround(frameAtLeft() / framesPerPixel() * tileScale_));
+    const auto width = static_cast<std::int64_t>(std::ceil(static_cast<float>(getWidth()) * tileScale_));
+    const auto tileOf = [](std::int64_t column) { return (column - (column < 0 ? kTileWidth - 1 : 0)) / kTileWidth; };
+    const auto first = std::max<std::int64_t>(0, tileOf(left)), last = tileOf(left + width);
+    std::erase_if(tiles_, [&](const auto& tile) { return tile.first < first - 2 || tile.first > last + 2; });
+    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+    for (auto i = first; i <= last; ++i) {
+        auto& tile = tiles_[i];
+        if (tile.isNull()) tile = drawTile(i);
+        g.drawImageTransformed(tile, juce::AffineTransform::scale(1.0f / tileScale_)
+            .translated(static_cast<float>(i * kTileWidth - left) / tileScale_, 0.0f));
+    }
+}
+
+void WaveformView::drawGrid(juce::Graphics& g) {
+    const double spacing = marks_.framesPerBeat / framesPerPixel();
+    if (marks_.framesPerBeat <= 0.0 || spacing < 5.0) return;
+    const auto height = static_cast<float>(getHeight());
+    auto beat = static_cast<std::int64_t>(std::ceil((frameAtLeft() - marks_.firstBeat) / marks_.framesPerBeat));
+    g.setFont(theme::label(10.5f));
+    for (;; ++beat) {
+        const double frame = marks_.firstBeat + static_cast<double>(beat) * marks_.framesPerBeat;
+        const auto x = static_cast<float>((frame - frameAtLeft()) / framesPerPixel());
+        if (x > static_cast<float>(getWidth())) return;
+        const bool bar = beat % 4 == 0;
+        g.setColour(theme::text.withAlpha(bar ? 0.45f : 0.16f));
+        g.fillRect(x, 0.0f, 1.0f, height);
+        if (bar && beat >= 0) g.drawText(juce::String(beat / 4 + 1), juce::Rectangle<float>(x + 4.0f, height - 15.0f, 40.0f, 13.0f), juce::Justification::centredLeft);
+    }
 }
 
 void WaveformView::paint(juce::Graphics& g) {
     g.fillAll(theme::panel);
     if (track_ == nullptr) return;
+    const bool detail = mode_ == Mode::detail;
+    const auto height = static_cast<float>(getHeight());
+    const auto toX = [&](double frame) { return static_cast<float>((frame - frameAtLeft()) / framesPerPixel()); };
 
-    const auto& wave = mode_ == Mode::detail ? track_->detail : track_->overview;
-    const auto size = static_cast<std::int64_t>(wave.points.size());
-    const double perPixel = framesPerPixel();
-    const double left = frameAtLeft();
-    const float middle = 0.5f * static_cast<float>(getHeight());
-
-    juce::RectangleList<float> bars;
-    bars.ensureStorageAllocated(getWidth());
-    for (int x = 0; x < getWidth(); ++x) {
-        const auto first = static_cast<std::int64_t>(std::floor((left + x * perPixel) / wave.framesPerPoint));
-        const auto last = std::max(first + 1, static_cast<std::int64_t>(
-            std::floor((left + (x + 1) * perPixel) / wave.framesPerPoint)));
-        float low = 0.0f, high = 0.0f;
-        bool inside = false;
-        for (auto i = std::max<std::int64_t>(0, first); i < std::min(last, size); ++i) {
-            low = std::min(low, wave.points[static_cast<std::size_t>(i)].min);
-            high = std::max(high, wave.points[static_cast<std::size_t>(i)].max);
-            inside = true;
-        }
-        if (inside)
-            bars.addWithoutMerging({static_cast<float>(x), middle - high * middle, 1.0f,
-                                    std::max(1.0f, (high - low) * middle)});
+    drawWave(g);
+    if (state_.looping) {
+        g.setColour(theme::play.withAlpha(0.2f));
+        g.fillRect(toX(state_.loopStart), 0.0f, std::max(1.0f, toX(state_.loopEnd) - toX(state_.loopStart)), height);
     }
-    g.setColour(theme::wave);
-    g.fillRectList(bars);
+    if (detail) drawGrid(g);
+    else { // lo ya sonado, apagado
+        g.setColour(theme::panel.withAlpha(0.6f));
+        g.fillRect(0.0f, 0.0f, toX(state_.position), height);
+    }
 
-    const auto marker = [&](double frame, juce::Colour colour) {
-        g.setColour(colour);
-        g.fillRect(static_cast<float>((frame - left) / perPixel) - 1.0f, 0.0f, 2.0f,
-                   static_cast<float>(getHeight()));
-    };
-    marker(cue_, theme::cue);
-    marker(position_, juce::Colours::white);
+    g.setColour(theme::cue);
+    g.fillRect(toX(state_.cuePoint) - 0.5f, 0.0f, detail ? 2.0f : 1.0f, height);
+    for (size_t i = 0; i < 8; ++i) {
+        if (marks_.hotCues[i] < 0.0) continue;
+        const float x = toX(marks_.hotCues[i]);
+        g.setColour(theme::hotCues[i]);
+        if (!detail) {
+            g.fillRect(x - 1.0f, 0.0f, 3.0f, 7.0f);
+            continue;
+        }
+        g.fillRect(x, 0.0f, 1.0f, height);
+        const juce::Rectangle<float> flag(x, 0.0f, 14.0f, 14.0f);
+        g.fillRect(flag);
+        g.setColour(juce::Colours::black);
+        g.setFont(theme::strong(11.0f));
+        g.drawText(juce::String(i + 1), flag, juce::Justification::centred);
+    }
+    const float head = toX(state_.position);
+    g.setColour(theme::gap);
+    g.fillRect(head - 2.0f, 0.0f, 4.0f, height);
+    g.setColour(theme::text);
+    g.fillRect(head - 1.0f, 0.0f, 2.0f, height);
 }
 
 void WaveformView::requestSeek(double frame) {
@@ -73,14 +167,25 @@ void WaveformView::requestSeek(double frame) {
         onSeek(juce::jlimit(0.0, static_cast<double>(track_->frames), frame));
 }
 
+void WaveformView::zoom(double factor) {
+    if (mode_ == Mode::overview) return;
+    zoom_ = juce::jlimit(static_cast<double>(kDetailFramesPerPoint), 2048.0, zoom_ * factor);
+    tiles_.clear();
+    repaint();
+}
+
 void WaveformView::mouseDown(const juce::MouseEvent& e) {
-    dragStart_ = position_;
+    dragStart_ = state_.position;
     if (mode_ == Mode::overview) requestSeek(e.position.x * framesPerPixel());
 }
 
 void WaveformView::mouseDrag(const juce::MouseEvent& e) {
-    if (mode_ == Mode::overview)
-        requestSeek(e.position.x * framesPerPixel());
-    else
-        requestSeek(dragStart_ - e.getOffsetFromDragStart().x * framesPerPixel());
+    if (mode_ == Mode::overview) requestSeek(e.position.x * framesPerPixel());
+    else requestSeek(dragStart_ - e.getOffsetFromDragStart().x * framesPerPixel());
 }
+
+void WaveformView::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) {
+    zoom(std::pow(2.0, -1.5 * wheel.deltaY));
+}
+
+void WaveformView::mouseMagnify(const juce::MouseEvent&, float scale) { if (scale > 0.0f) zoom(1.0 / scale); }

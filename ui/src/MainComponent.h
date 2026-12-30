@@ -1,6 +1,9 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_opengl/juce_opengl.h>
+#include "Controls.h"
 #include "DeckComponent.h"
+#include "MixerComponent.h"
 #include "SourcesComponent.h"
 #include "Theme.h"
 
@@ -12,7 +15,7 @@ public:
     explicit MainComponent(juce::PropertiesFile& settings, theme::Look& look);
     ~MainComponent() override;
 
-    void loadFile(const juce::File& file) { decks_.getFirst()->loadFile(file); }
+    void loadFile(int deck, const juce::File& file) { decks_[deck]->load(sources_.describe(file)); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -32,6 +35,7 @@ private:
     void updateRouting();
     void chooseOutputs();
     void refresh();
+    void showDevice(const juce::String& text, bool failed);
 
     void chooseProfile(int index);
 
@@ -39,13 +43,15 @@ private:
     theme::Look& look_;
     vynl::Engine engine_;
     TrackLoader loader_;
+    CueStore cues_;
     juce::AudioDeviceManager devices_;
     juce::OwnedArray<DeckComponent> decks_;
 
-    juce::Label deviceText_, masterText_, cueMixText_, cueGainText_;
-    juce::Slider master_, cueMix_, cueGain_;
-    juce::ToggleButton split_;
-    juce::TextButton audio_;
+    MixerComponent mixer_;
+    Knob master_, cueGain_, cueMix_;
+    Cell split_, audio_;
+    juce::String deviceText_, clock_;
+    bool deviceFailed_ = false;
     juce::ComboBox profile_;
     SourcesComponent sources_;
     juce::String deviceError_;
@@ -53,5 +59,8 @@ private:
     juce::Component::SafePointer<juce::DialogWindow> audioDialog_;
     std::atomic<bool> audioRunning_{false};
     juce::SpinLock engineLock_; // solo intentos: el audio nunca espera
+    juce::Path logo_;
+    juce::Rectangle<int> deviceArea_, clockArea_;
+    juce::OpenGLContext gpu_; // dibuja la ventana con la tarjeta gráfica
     juce::VBlankAttachment vblank_;
 };

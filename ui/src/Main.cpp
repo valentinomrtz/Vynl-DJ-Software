@@ -22,7 +22,7 @@ public:
         // "VYNL.exe archivo.mp3" lo deja cargado, sin reproducir.
         const auto arguments = getCommandLineParameterArray();
         if (!arguments.isEmpty())
-            window_->content().loadFile(juce::File::getCurrentWorkingDirectory().getChildFile(arguments[0].unquoted()));
+            window_->content().loadFile(0, juce::File::getCurrentWorkingDirectory().getChildFile(arguments[0].unquoted()));
     }
 
     void shutdown() override {
@@ -41,7 +41,7 @@ private:
             setUsingNativeTitleBar(true);
             setContentOwned(new MainComponent(settings, look), true);
             setResizable(true, true);
-            setResizeLimits(1000, 720, 4000, 3000);
+            setResizeLimits(1000, 600, 4000, 3000);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
         }

@@ -1,5 +1,5 @@
 # Lógica sin interfaz ni plataforma.
-add_library(vynl_core STATIC src/Matching.cpp)
+add_library(vynl_core STATIC src/Key.cpp src/Matching.cpp)
 target_include_directories(vynl_core PUBLIC include)
 if(MSVC)
   target_compile_options(vynl_core PRIVATE /W4 /WX /permissive- /utf-8)

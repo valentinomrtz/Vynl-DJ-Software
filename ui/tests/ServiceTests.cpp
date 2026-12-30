@@ -15,7 +15,7 @@ void check(bool ok, const char* what) {
     if (!ok) ++failures;
 }
 void testPanel(const juce::String& base, const juce::File& folder, const juce::File& collection, const juce::File& captures);
-void testLongMp3(const juce::File& folder);
+void testMp3(const juce::File& folder, bool withInfo);
 
 namespace {
 template <typename Function>
@@ -92,17 +92,21 @@ int main(int argc, char** argv) {
     const auto dir = path.fromFirstOccurrenceOf("/", true, false).replace("/", "/:") + "/:";
     const auto entry = [&](const juce::String& file) {
         return "<ENTRY TITLE=\"Rel&#233;\" ARTIST=\"A &amp; B\"><LOCATION DIR=\"" + dir + "\" FILE=\"" + file + "\" VOLUME=\"" + volume
-            + "\"/><INFO PLAYTIME=\"200\"/></ENTRY>";
+            + "\"/><INFO PLAYTIME=\"200\"/><TEMPO BPM=\"124.5\"/><MUSICAL_KEY VALUE=\"15\"/>"
+              "<CUE_V2 TYPE=\"0\" START=\"1000.5\" HOTCUE=\"2\"/><CUE_V2 TYPE=\"4\" START=\"50\" HOTCUE=\"-1\"><GRID BPM=\"125\"/></CUE_V2></ENTRY>";
     };
     const auto nml = folder.getChildFile("collection.nml");
     nml.replaceWithText("<?xml version=\"1.0\" encoding=\"UTF-8\"?><NML VERSION=\"20\"><COLLECTION ENTRIES=\"2\">"
                         + entry(song.getFileName()) + entry("falta.mp3") + "</COLLECTION></NML>");
     const auto collection = traktor::read(nml);
+    check(collection.tracks[0].hasGrid() && collection.tracks[0].bpm == 125.0 && collection.tracks[0].key == 15
+          && collection.tracks[0].hotCuesMs[2] == 1000.5 && collection.tracks[0].hotCuesMs[0] < 0.0, "rejilla, tono y hot cues");
     check(collection.tracks.size() == 1 && collection.missing == 1 && collection.tracks[0].artist == "A & B"
           && collection.tracks[0].seconds == 200.0, "colección con un archivo perdido");
     const auto captures = argc > 2 ? juce::File(juce::String::fromUTF8(argv[2])) : juce::File();
     testPanel(base, folder, nml, captures);
-    testLongMp3(folder);
+    testMp3(folder, false);
+    testMp3(folder, true);
     nml.replaceWithText("roto");
     check(errorOf([&] { traktor::read(nml); }).isNotEmpty(), "colección dañada");
 

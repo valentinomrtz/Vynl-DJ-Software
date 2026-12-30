@@ -31,8 +31,26 @@ LocalCollection traktor::read(const juce::File& nml) {
         const juce::File file(path);
         if (!file.existsAsFile()) { ++result.missing; continue; }
         const auto* info = entry->getChildByName("INFO");
-        result.tracks.push_back({entry->getStringAttribute("TITLE"), entry->getStringAttribute("ARTIST"), file,
-                                 info != nullptr ? info->getDoubleAttribute("PLAYTIME") : 0.0});
+        LocalTrack track;
+        track.title = entry->getStringAttribute("TITLE");
+        track.artist = entry->getStringAttribute("ARTIST");
+        track.file = file;
+        if (info != nullptr) {
+            track.seconds = info->getDoubleAttribute("PLAYTIME");
+            track.genre = info->getStringAttribute("GENRE");
+        }
+        if (const auto* tempo = entry->getChildByName("TEMPO")) track.bpm = tempo->getDoubleAttribute("BPM");
+        if (const auto* key = entry->getChildByName("MUSICAL_KEY")) track.key = key->getIntAttribute("VALUE", -1);
+        for (const auto* mark : entry->getChildWithTagNameIterator("CUE_V2")) {
+            const double start = mark->getDoubleAttribute("START", -1.0);
+            const int hotCue = mark->getIntAttribute("HOTCUE", -1);
+            if (mark->getIntAttribute("TYPE") == 4 && track.firstBeatMs < 0.0) {
+                track.firstBeatMs = start;
+                if (const auto* grid = mark->getChildByName("GRID")) track.bpm = grid->getDoubleAttribute("BPM", track.bpm);
+            }
+            if (juce::isPositiveAndBelow(hotCue, 8)) track.hotCuesMs[static_cast<size_t>(hotCue)] = start;
+        }
+        result.tracks.push_back(std::move(track));
     }
     return result;
 }
