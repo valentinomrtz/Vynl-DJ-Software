@@ -268,6 +268,18 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             check(find<Fader>(app, "Tempo A")->getMaximum() == 16.0 && settings.getDoubleValue("tempoRange") == 16.0, "ajustes: recorrido del tempo");
             snap(app, "ajustes-general.png");
             find<Cell>(app, "Tempo hasta 10 %")->onClick();
+            if (arguments.size() > 1) app.loadFile(0, juce::File(arguments[2]));
+            frames(150);
+            for (const char* style : {"Por banda", "Espectro", "Del deck"}) {
+                find<Cell>(app, juce::String("Onda: ") + style)->onClick();
+                panel.setVisible(false);
+                if (arguments.size() > 1) for (int d = 0; d < 2; ++d)
+                    dynamic_cast<DeckComponent*>(find<Cell>(app, d == 0 ? "Play A" : "Play B")->getParentComponent())->skip(40.0);
+                frames(8);
+                if (juce::String(style) != "Del deck") snap(app, juce::String(style) == "Espectro" ? "onda-espectro.png" : "onda-bandas.png");
+                panel.setVisible(true);
+            }
+            check(settings.getIntValue("waveColours", -1) == 0, "ajustes: colores de la onda");
             find<Cell>(app, "Sonido")->onClick();
             frames(2);
             snap(app, "ajustes-sonido.png");

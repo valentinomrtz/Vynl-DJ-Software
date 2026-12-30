@@ -15,6 +15,12 @@ inline std::array<DeckColours, 2> decks;
 inline std::array<juce::Colour, 6> heat;     // nivel, de menos a más
 inline std::array<juce::Colour, 8> hotCues;
 
+// Colores de la onda: los del deck, uno por banda, o cada instante según lo que domina en él.
+enum class WaveStyle { deck, bands, spectrum };
+inline WaveStyle waveStyle = WaveStyle::deck;
+inline const std::array<juce::Colour, 3> waveBands{juce::Colour(0xffe8322a), juce::Colour(0xffffb000), juce::Colour(0xff8fe3ff)}; // graves, medios, agudos
+inline const std::array<juce::Colour, 3> waveSpectrum{juce::Colour(0xffff2a1e), juce::Colour(0xff2ee04a), juce::Colour(0xff2f7bff)}; // se mezclan entre sí
+
 // Archivo, en los cuatro cortes de DESIGN.md.
 juce::Font body(float height);
 juce::Font strong(float height);

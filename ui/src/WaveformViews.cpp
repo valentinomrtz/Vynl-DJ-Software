@@ -65,6 +65,8 @@ WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
     const std::array<float, 3> gains{gain(0.92f, wave.lowPeak), gain(0.6f, wave.midPeak), gain(0.32f, wave.highPeak)};
 
     std::array<juce::RectangleList<float>, 3> bars, edges;
+    std::array<juce::Colour, kTileWidth> mixed; // solo para el espectro
+    const bool spectrum = theme::waveStyle == theme::WaveStyle::spectrum;
     const float edge = detail ? 1.5f * tileScale_ : 0.0f;
     for (int x = 0; x < kTileWidth; ++x) {
         const auto column = static_cast<double>(index * kTileWidth + x);
@@ -75,6 +77,18 @@ WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
         for (auto i = start; i < end; ++i) {
             const auto& point = wave.points[static_cast<size_t>(i)];
             peak = {std::max(peak[0], point.low), std::max(peak[1], point.mid), std::max(peak[2], point.high)};
+        }
+        if (spectrum) {
+            // Al cuadrado, para que el color lo ponga la banda que domina.
+            const std::array<float, 3> usual{wave.lowPeak, wave.midPeak, wave.highPeak};
+            std::array<float, 3> rgb{};
+            for (size_t band = 0; band < 3; ++band) {
+                const float share = peak[band] / std::max(1.0e-6f, usual[band]), weight = share * share;
+                const auto c = theme::waveSpectrum[band];
+                rgb = {rgb[0] + weight * c.getFloatRed(), rgb[1] + weight * c.getFloatGreen(), rgb[2] + weight * c.getFloatBlue()};
+            }
+            const float top = std::max({rgb[0], rgb[1], rgb[2], 1.0e-6f});
+            mixed[static_cast<size_t>(x)] = juce::Colour::fromFloatRGBA(rgb[0] / top, rgb[1] / top, rgb[2] / top, 1.0f);
         }
         for (size_t band = 0; band < 3; ++band) {
             const float half = std::min(reach, peak[band] * gains[band]);
@@ -87,14 +101,23 @@ WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
         }
     }
     const auto& deck = theme::decks[deck_];
-    const std::array<juce::Colour, 3> colours{deck.dark, deck.main, deck.light};
+    const auto colours = theme::waveStyle == theme::WaveStyle::bands ? theme::waveBands : std::array<juce::Colour, 3>{deck.dark, deck.main, deck.light};
+    const auto shown = [detail](juce::Colour c) { return detail ? c : theme::panel.interpolatedWith(c, 0.8f); };
     Tile tile;
     for (size_t band = 0; band < 3; ++band) {
         tile[band] = juce::Image(juce::Image::ARGB, kTileWidth, height, true);
         juce::Graphics g(tile[band]);
         g.setColour(theme::panel);
         g.fillRectList(edges[band]);
-        g.setColour(detail ? colours[band] : theme::panel.interpolatedWith(colours[band], 0.8f));
+        if (spectrum) { // mismo tono en las tres bandas; cambia la luz, para que se sigan distinguiendo
+            for (const auto& bar : bars[band]) {
+                const auto c = mixed[static_cast<size_t>(bar.getX())];
+                g.setColour(shown(band == 0 ? c.darker(0.7f) : band == 1 ? c : c.interpolatedWith(juce::Colours::white, 0.65f)));
+                g.fillRect(bar);
+            }
+            continue;
+        }
+        g.setColour(shown(colours[band]));
         g.fillRectList(bars[band]);
     }
     return tile;

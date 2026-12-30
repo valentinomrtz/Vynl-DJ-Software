@@ -5,7 +5,7 @@ juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 constexpr std::array<double, 4> kBrakes{0.0, 0.5, 1.0, 2.0};
 constexpr std::array<double, 4> kRanges{6.0, 10.0, 16.0, 50.0};
 constexpr std::array<const char*, kFeels> kFeelNames{"Jog al mezclar", "Jog en pausa", "Jog buscando", "Jog en la lista", "Pitch", "Jog en scratch"};
-constexpr std::array<const char*, 5> kGeneralNames{"Recorrido del tempo", "Frenado al pausar", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
+constexpr std::array<const char*, 6> kGeneralNames{"Colores de la onda", "Recorrido del tempo", "Frenado al pausar", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
 juce::File folderOr(const juce::PropertiesFile& settings, const char* key, const juce::File& usual) {
     const auto chosen = settings.getValue(key);
     return juce::File::isAbsolutePath(chosen) ? juce::File(chosen) : usual;
@@ -24,6 +24,8 @@ double SettingsComponent::tempoRange(const juce::PropertiesFile& s) {
 }
 
 double SettingsComponent::brake(const juce::PropertiesFile& s) { return juce::jlimit(0.0, 5.0, s.getDoubleValue("platterBrake")); }
+
+theme::WaveStyle SettingsComponent::waveStyle(const juce::PropertiesFile& s) { return static_cast<theme::WaveStyle>(juce::jlimit(0, 2, s.getIntValue("waveColours"))); }
 
 SettingsComponent::SettingsComponent(juce::PropertiesFile& settings, juce::AudioDeviceManager& devices, ControllerMap& map)
     : settings_(settings), devices_(devices), map_(map), diagram_(map) {
@@ -83,6 +85,18 @@ SettingsComponent::SettingsComponent(juce::PropertiesFile& settings, juce::Audio
         };
         addChildComponent(ranges_[i]);
     }
+    const char* styles[] = {"Del deck", "Por banda", "Espectro"};
+    for (int i = 0; i < 3; ++i) {
+        auto& cell = waves_[static_cast<size_t>(i)];
+        cell.setButtonText(styles[i]);
+        cell.setTitle(juce::String("Onda: ") + styles[i]);
+        cell.onClick = [this, i] {
+            settings_.setValue("waveColours", i);
+            updateGeneral();
+            if (onWaveStyle) onWaveStyle(static_cast<theme::WaveStyle>(i));
+        };
+        addChildComponent(cell);
+    }
     for (size_t i = 0; i < brakes_.size(); ++i) {
         brakes_[i].setButtonText(i == 0 ? juce::String("Al instante") : juce::String(kBrakes[i], i == 1 ? 1 : 0).replace(".", ",") + " s");
         brakes_[i].setTitle("Frenado " + brakes_[i].getButtonText());
@@ -130,6 +144,7 @@ void SettingsComponent::show(Page page) {
     for (auto& f : feels_) f->setVisible(page == controller);
     for (auto& r : ranges_) r.setVisible(page == general);
     for (auto& b : brakes_) b.setVisible(page == general);
+    for (auto& w : waves_) w.setVisible(page == general);
     set({&music_, &recordings_, &gpu_}, page == general);
     audio_.reset();
     if (page == sound) {
@@ -220,6 +235,7 @@ void SettingsComponent::pickFolder(const char* key, const juce::File& now, std::
 void SettingsComponent::updateGeneral() {
     const double range = tempoRange(settings_);
     for (size_t i = 0; i < ranges_.size(); ++i) ranges_[i].setToggleState(kRanges[i] == range, juce::dontSendNotification);
+    for (size_t i = 0; i < waves_.size(); ++i) waves_[i].setToggleState(i == static_cast<size_t>(waveStyle(settings_)), juce::dontSendNotification);
     for (size_t i = 0; i < brakes_.size(); ++i) brakes_[i].setToggleState(kBrakes[i] == brake(settings_), juce::dontSendNotification);
     music_.setButtonText(musicFolder(settings_).getFullPathName());
     recordings_.setButtonText(recordingsFolder(settings_).getFullPathName());
@@ -296,12 +312,17 @@ void SettingsComponent::resized() {
             auto row = area.removeFromTop(44);
             area.removeFromTop(10);
             generalLabels_[i] = row.removeFromLeft(250);
-            if (i < 2)
-                for (auto& r : i == 0 ? ranges_ : brakes_) {
+            if (i == 0)
+                for (auto& w : waves_) {
+                    w.setBounds(row.removeFromLeft(121));
+                    row.removeFromLeft(1);
+                }
+            else if (i < 3)
+                for (auto& r : i == 1 ? ranges_ : brakes_) {
                     r.setBounds(row.removeFromLeft(90));
                     row.removeFromLeft(1);
                 }
-            else (i == 2 ? music_ : i == 3 ? recordings_ : gpu_).setBounds(row);
+            else (i == 3 ? music_ : i == 4 ? recordings_ : gpu_).setBounds(row);
         }
     }
 }

@@ -9,6 +9,7 @@ public:
 
     std::function<void()> onClose, onTestLights;
     std::function<void(double)> onTempoRange, onBrake;
+    std::function<void(theme::WaveStyle)> onWaveStyle;
     std::function<void(const juce::File&)> onMusicFolder;
 
     void open(); // el dispositivo de audio solo se consulta mientras se ve
@@ -21,6 +22,7 @@ public:
     static juce::File musicFolder(const juce::PropertiesFile& settings);
     static juce::File recordingsFolder(const juce::PropertiesFile& settings);
     static double brake(const juce::PropertiesFile& settings); // en segundos
+    static theme::WaveStyle waveStyle(const juce::PropertiesFile& settings);
     static double tempoRange(const juce::PropertiesFile& settings);
 
     void paint(juce::Graphics& g) override;
@@ -46,11 +48,12 @@ private:
     Cell lights_{"Probar luces"}, reset_;
     bool confirmReset_ = false, connected_ = false;
     std::unique_ptr<juce::AudioDeviceSelectorComponent> audio_;
+    std::array<Cell, 3> waves_;
     std::array<Cell, 4> ranges_, brakes_;
     Cell music_, recordings_, gpu_;
     std::unique_ptr<juce::FileChooser> chooser_;
     juce::Rectangle<int> side_, title_;
     std::array<juce::Rectangle<int>, 2> choiceLabels_;
     std::array<juce::Rectangle<int>, kFeels> feelLabels_;
-    std::array<juce::Rectangle<int>, 5> generalLabels_;
+    std::array<juce::Rectangle<int>, 6> generalLabels_;
 };

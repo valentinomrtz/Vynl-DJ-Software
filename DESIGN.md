@@ -90,6 +90,8 @@ prototipo sea idéntica.
 - Decks en espejo, con el tempo pegado al mezclador.
 - Forma de onda por bandas: graves oscuros detrás, medios en el color del deck, agudos casi blancos
   delante, separados por un filo oscuro. Cada banda se ajusta al nivel habitual de la canción.
+- Los colores de la onda se eligen en Ajustes: del deck, por banda (rojo, ámbar y celeste) o espectro
+  (cada instante según lo que domina: rojo graves, verde medios, azul agudos).
 - La onda sigue al EQ, al filtro y a la ganancia: la altura de cada banda es la que suena. La vista
   general no cambia, para que siga sirviendo de mapa.
 - La vista general es más apagada que la onda, para no competir con ella.

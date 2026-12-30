@@ -82,6 +82,12 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     panel_.onTestLights = [this] { lightsUntil_ = juce::Time::getMillisecondCounter() + 2000; };
     panel_.onTempoRange = [this](double percent) { for (auto* deck : decks_) deck->setTempoRange(percent); };
     panel_.onMusicFolder = [this](const juce::File& folder) { sources_.setMusic(folder); };
+    theme::waveStyle = SettingsComponent::waveStyle(settings_);
+    panel_.onWaveStyle = [this](theme::WaveStyle style) {
+        theme::waveStyle = style;
+        sendLookAndFeelChange(); // las ondas se vuelven a dibujar
+        repaint();
+    };
     panel_.onBrake = [this](double seconds) { for (int i = 0; i < kDecks; ++i) engine_.setPlatter(i, 0.0, seconds); };
     panel_.onBrake(SettingsComponent::brake(settings_));
     engine_.setLimiter(true);
