@@ -1,7 +1,7 @@
 #include "vynl/Folders.h"
 #include <algorithm>
 #include <map>
-#include "vynl/Matching.h"
+#include "vynl/Text.h"
 
 namespace vynl {
 

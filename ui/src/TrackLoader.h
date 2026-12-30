@@ -3,7 +3,7 @@
 #include <juce_events/juce_events.h>
 #include <functional>
 #include <memory>
-#include "services/TraktorCollection.h"
+#include "TraktorCollection.h"
 #include "vynl/Track.h"
 #include "vynl/Waveform.h"
 

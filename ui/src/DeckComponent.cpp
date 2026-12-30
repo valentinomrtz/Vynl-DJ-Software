@@ -7,7 +7,7 @@
 namespace {
 constexpr std::array<double, 11> kLoopBeats{1.0 / 32.0, 1.0 / 16.0, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0};
 constexpr std::array<const char*, 11> kLoopTexts{"1/32", "1/16", "1/8", "1/4", "1/2", "1", "2", "4", "8", "16", "32"};
-constexpr int kLoopCell = 30, kLoopArrow = 26;
+constexpr int kLoopCell = 28, kLoopArrow = 26;
 constexpr double kTempoRange = 10.0; // en %, el inicial
 
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
@@ -731,7 +731,7 @@ void DeckComponent::resized() {
     // Encima de lo que dibuja paintHeader.
     auto data = header_.reduced(12, 5);
     const auto side = [&](int width) { return mirrored_ ? data.removeFromLeft(width) : data.removeFromRight(width); };
-    side(38 + 12);
+    side(38);
     gridTap_.setBounds(side(72));
     side(12);
     keyTap_.setBounds(side(46));

@@ -32,8 +32,7 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
       cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
       cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
       split_("DIVIDIR"), adjust_("Ajustes"), record_("REC", [] { return theme::error; }),
-      sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
-               traktor::findCollection(), SettingsComponent::musicFolder(settings)),
+      sources_(traktor::findCollection(), SettingsComponent::musicFolder(settings)),
       map_(settings), panel_(settings, devices_, map_) {
     const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
     for (int i = 0; i < static_cast<int>(theme::profiles().size()); ++i) {

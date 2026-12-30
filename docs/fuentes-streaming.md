@@ -1,5 +1,9 @@
 # Fuentes de streaming: vías de acceso y diseño de la capa de fuentes
 
+> **30-12-2026: Spotify y SoundCloud se han quitado de VYNL.** Ninguna vía permitida da su audio a los decks, y
+> solo para leer listas no compensaba. Esto queda como investigación. El código está en el commit «Cambio de tono,
+> volumen automático, rejilla editable con TAP, historial y bucles cortos» y en los anteriores.
+
 > Fase 0 de VYNL. Investigación del 2026-12-30; salvo que se diga otra cosa, todas las URL se consultaron ese día.
 > No es asesoramiento legal. Las vías de acceso las decide Valentino (§7).
 

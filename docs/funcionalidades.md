@@ -167,8 +167,8 @@ El detalle efecto a efecto está en el §3.
 
 | Función | Traktor Pro 4 | VirtualDJ | Prioridad | Fase | Nota |
 |---|---|---|---|---|---|
-| L01 Spotify | n/d | Sí, exige Premium; sin stems ni caché offline | Deseable | 3 | Requisito de Valentino; la vía de acceso se decide aparte |
-| L02 SoundCloud | n/d | Sí, máximo 2 descargas simultáneas | Deseable | 3 | Requisito de Valentino |
+| L01 Spotify (descartado el 30-12-2026) | n/d | Sí, exige Premium; sin stems ni caché offline | Deseable | 3 | Requisito de Valentino; la vía de acceso se decide aparte |
+| L02 SoundCloud (descartado el 30-12-2026) | n/d | Sí, máximo 2 descargas simultáneas | Deseable | 3 | Requisito de Valentino |
 | L03 Beatport | Sí, FLAC y hasta 1000 canciones offline según el plan | Sí, offline con plan Pro | Deseable ⊕ | P | |
 | L04 TIDAL | n/d | Sí, exige DJ Extension | Deseable ⊕ | P | |
 | L05 Deezer y Apple Music | n/d | Sí | Descartada | — | De momento; la capa de fuentes permite añadirlos |

@@ -2,7 +2,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "vynl/Matching.h"
+#include "vynl/Text.h"
 
 namespace vynl {
 

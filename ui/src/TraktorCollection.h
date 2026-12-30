@@ -20,7 +20,7 @@ struct LocalCollection {
     int missing = 0;                // entradas cuyo archivo ya no está, ni con otro nombre de carpeta
 };
 
-// Lee la colección de Traktor. Nunca la modifica.
+// Lee la colección de Traktor. Nunca la modifica. Lanza std::runtime_error con el motivo, en UTF-8.
 namespace traktor {
 juce::File findCollection(); // la de la versión más reciente
 LocalCollection read(const juce::File& nml);

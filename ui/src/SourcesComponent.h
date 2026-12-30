@@ -3,20 +3,16 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Controls.h"
 #include "History.h"
-#include "services/RemoteSource.h"
-#include "services/TraktorCollection.h"
+#include "TraktorCollection.h"
 #include "vynl/Folders.h"
 #include "vynl/Search.h"
 
-// Navegador de música: biblioteca local, Spotify y SoundCloud.
-// De los servicios solo se muestran datos; lo que se carga es siempre el archivo local
-// equivalente (docs/fuentes-streaming.md). Nada de lo que devuelven se guarda en disco.
+// Navegador de música: carpetas, colección de Traktor e historial.
 class SourcesComponent : public juce::Component {
 public:
-    using Services = std::array<std::unique_ptr<RemoteSource>, 2>; // Spotify y SoundCloud
     // music: carpeta cuya organización se muestra; puede no existir.
-    SourcesComponent(Services services, const juce::File& traktorCollection, const juce::File& music = {});
-    ~SourcesComponent() override;
+    SourcesComponent(const juce::File& traktorCollection, const juce::File& music = {});
+    ~SourcesComponent() override { diskPool_.removeAllJobs(true, -1); }
 
     struct Reference {
         double bpm = 0.0; // 0 = nada con lo que comparar
@@ -49,14 +45,14 @@ private:
     struct Library {
         LocalCollection collection;
         std::unique_ptr<vynl::SearchIndex> index;
-        std::unique_ptr<vynl::LocalMatcher> matcher;
         std::vector<vynl::Folder> folders;
         std::map<juce::String, int> byPath;
     };
     struct Row {
-        RemoteTrack track;
+        juce::String title, artist;
+        double seconds = 0.0;
         juce::String when; // en el historial
-        vynl::Match match; // match.index apunta a la biblioteca local
+        int index = -1;    // en la biblioteca; -1 si el archivo ya no está
     };
     struct List : juce::ListBoxModel {
         std::function<int()> count;
@@ -83,9 +79,6 @@ private:
         std::function<bool(const juce::KeyPress&)> pressed;
         bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return pressed(key); }
     };
-    enum Source { local, spotify, soundcloud };
-
-    RemoteSource& remote() { return *services_[current_ == soundcloud ? 1u : 0u]; }
     void loadLibrary(const juce::File& file, const juce::File& music);
     void showFolders();
     void openFolder(int row);
@@ -100,43 +93,24 @@ private:
     void drawFolder(int row, juce::Graphics& g, int width, int height, bool selected);
     bool expandable(int folder) const;
     juce::var dragDescription(int row) const;
-    void select(Source source);
-    void showConnected();
-    void connect();
-    void disconnect();
-    void openPlaylist(int index);
-    void search();
     void filterLocal();
     void clearSearch();
     void enterList();
-    void setRows(std::vector<RemoteTrack> tracks);
-    void matchRows();
     void loadRow(int row, int deck);
     const LocalTrack* localTrack(int row) const;
     void drawTrack(int row, juce::Graphics& g, int width, int height, bool selected);
-    void updateButtons();
+    void updateSearch();
     void status(const juce::String& text, bool isError = false);
 
-    // Ejecuta work en el hilo de red y entrega el resultado a done en el de la interfaz.
-    // Una petición nueva cancela la anterior y descarta lo que devuelva.
-    template <typename Work, typename Done>
-    void fetch(Work work, Done done);
-
-    Services services_;
     std::shared_ptr<const Library> library_;
-    Source current_ = local;
-    std::vector<RemotePlaylist> playlists_;
     std::vector<Row> rows_;
-    int request_ = 0;
-    bool busy_ = false;
-    std::shared_ptr<std::atomic<bool>> cancelLogin_;
 
-    List playlistModel_, trackModel_;
+    List folderModel_, trackModel_;
     Keys searchKeys_; // antes que el cuadro que lo usa
-    Cell tabs_[3], fields_[3], clear_, compatible_{"Compatibles"}, open_, connect_, disconnect_{"Desconectar"}, portal_, copy_{"Copiar"};
+    Cell fields_[3], clear_, compatible_{"Compatibles"};
     std::array<juce::File, 2> loaded_;
     juce::Rectangle<int> header_, lens_;
-    juce::ListBox playlistBox_; // carpetas o listas, según la fuente
+    juce::ListBox folderBox_;
     TrackList trackBox_;
     const History* history_ = nullptr;
     size_t sessionCount_ = 0;
@@ -146,10 +120,9 @@ private:
     int folder_ = -1; // la elegida
     juce::File collectionFile_;
     bool navigating_ = false, inFolders_ = false; // con la controladora: qué lista se mueve
-    juce::TextEditor search_, clientId_, clientSecret_;
-    juce::Label status_, help_, redirect_;
+    juce::TextEditor search_;
+    juce::Label status_;
 
-    // Al final: se destruyen primero y esperan a su trabajo en curso.
+    // Al final: se destruye primero y espera a su trabajo en curso.
     juce::ThreadPool diskPool_{juce::ThreadPoolOptions{}.withThreadName("Biblioteca").withNumberOfThreads(1)};
-    juce::ThreadPool netPool_{juce::ThreadPoolOptions{}.withThreadName("Servicios").withNumberOfThreads(1)};
 };

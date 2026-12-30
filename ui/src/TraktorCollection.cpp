@@ -1,8 +1,8 @@
 #include "TraktorCollection.h"
 #include <juce_data_structures/juce_data_structures.h>
-#include "ServiceError.h"
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 
 juce::File traktor::findCollection() {
     const auto root = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Native Instruments");
@@ -19,7 +19,7 @@ juce::File traktor::findCollection() {
 LocalCollection traktor::read(const juce::File& nml) {
     const auto xml = juce::parseXML(nml);
     const auto* entries = xml != nullptr ? xml->getChildByName("COLLECTION") : nullptr;
-    if (entries == nullptr) throw ServiceError(juce::String::fromUTF8("No se puede leer la colección de Traktor."));
+    if (entries == nullptr) throw std::runtime_error("No se puede leer la colección de Traktor.");
 
     LocalCollection result;
     juce::StringArray missing;

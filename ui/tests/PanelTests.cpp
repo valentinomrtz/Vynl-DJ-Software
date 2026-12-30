@@ -1,4 +1,5 @@
 // Maneja el panel de fuentes como lo haría el usuario, con una sesión ya iniciada.
+#include "../src/History.h"
 #include "../src/SourcesComponent.h"
 #include "../src/Theme.h"
 #include "../src/TrackLoader.h"
@@ -51,17 +52,18 @@ void testMp3(const juce::File& folder, bool withInfo) {
     check(std::abs(result.info->traktorOffsetMs - (withInfo ? -26.122 : 0.0)) < 0.01, "desfase con los tiempos de Traktor");
 }
 
-void testPanel(const juce::String& base, const juce::File& folder, const juce::File& collection, const juce::File& captures) {
+void testPanel(const juce::File& folder, const juce::File& collection, const juce::File& captures) {
     theme::Look look;
     theme::apply("acido", look);
     juce::LookAndFeel::setDefaultLookAndFeel(&look);
     {
-        const std::atomic<bool> never{false};
-        const auto browser = [](const juce::URL& url) { juce::Thread::launch([url] { url.readEntireTextStream(); }); };
-        auto spotify = makeSpotify(folder, base + "/sp2", base + "/spa");
-        spotify->session().login("id-bueno", {}, browser, never);
-        SourcesComponent::Services services{std::move(spotify), makeSoundCloud(folder, base + "/sc", base + "/sca")};
-        SourcesComponent panel(std::move(services), collection);
+        const auto music = folder.getChildFile("DJ");
+        music.getChildFile("Techno").createDirectory();
+        music.getChildFile("Techno/Subsuelo.mp3").replaceWithText("x");
+        History history(folder.getChildFile("historial"));
+        history.add({juce::Time(2026, 11, 30, 22, 41, 5), 0, "Perdida", "Alguien", 120.0, "8A", folder.getChildFile("no-esta.mp3")});
+        SourcesComponent panel(collection, music);
+        panel.setHistory(history);
         panel.setSize(1280, 340);
         juce::File loaded;
         int loadedDeck = -1;
@@ -79,20 +81,15 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
             juce::PNGImageFormat().writeImageToStream(panel.createComponentSnapshot(panel.getLocalBounds()), out);
         };
 
-        check(waitFor([&] { return says("1 canción"); }), "panel: biblioteca local");
+        check(waitFor([&] { return says("2 canciones"); }), "panel: Traktor y carpeta");
         auto* box = find<juce::TextEditor>(panel, [](auto& x) { return x.getTitle() == "Buscar"; });
         box->setText("rele");
-        check(says("1 canción"), "panel: busca sin tildes");
+        check(waitFor([&] { return says("1 canción"); }), "panel: busca sin tildes");
         check(click(panel, "Artista") && says("Nada con ese nombre"), "panel: buscar solo por artista");
-        check(click(panel, "×") && box->isEmpty() && says("1 canción") && click(panel, "Todo"), "panel: borrar la búsqueda");
-        check(click(panel, "Spotify") && waitFor([&] { return says("Elige una lista"); }), "panel: listas de Spotify");
-        auto* playlists = list("Listas");
-        check(playlists != nullptr && playlists->getListBoxModel()->getNumRows() == 53, "panel: 53 listas");
-        playlists->selectRow(1);
-        check(waitFor([&] { return says("1 en tu disco, 1 en otra versión"); }), "panel: empareja con el disco");
+        check(click(panel, "×") && box->isEmpty() && says("2 canciones") && click(panel, "Todo"), "panel: borrar la búsqueda");
         auto* tracks = list("Canciones");
         tracks->selectRow(0);
-        snap("spotify.png");
+        snap("panel.png");
         const auto press = [&](int row, int fromRight) { // toca A o B en una fila
             loaded = {};
             loadedDeck = -1;
@@ -104,9 +101,7 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         press(0, 60);
         check(loadedDeck == 0 && loaded.getFileName().startsWith("Rel"), "panel: A carga el archivo local");
         press(1, 20);
-        check(loadedDeck == 1, "panel: B carga la otra versión");
-        press(2, 20);
-        check(loadedDeck == -1, "panel: no carga lo que no está en el disco");
+        check(loadedDeck == 1 && loaded.getFileName() == "Subsuelo.mp3", "panel: B carga la otra");
         press(0, 300);
         check(loadedDeck == -1, "panel: tocar la fila no carga nada");
         // Lo mismo con clics de verdad, que pasan por la ventana y por la lista. Fuera de la pantalla.
@@ -127,15 +122,15 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         for (int i = 0; i < 12; ++i) allRight = click2(i % 2, i % 4 < 2 ? 60 : 20) == (i % 4 < 2 ? 0 : 1) && allRight;
         check(allRight, "panel: doce clics seguidos en A y B, en filas distintas");
         panel.removeFromDesktop();
-        // Pedir otra lista enseguida no debe mezclar resultados.
-        playlists->selectRow(2);
-        playlists->selectRow(0);
-        check(waitFor([&] { return says("1 canción: 1 en tu disco"); }), "panel: gana la última lista pedida");
-        check(click(panel, "SoundCloud") && says("Artist Pro"), "panel: SoundCloud sin conectar");
-        snap("soundcloud.png");
-        check(click(panel, "Spotify") && waitFor([&] { return says("Elige una lista"); }) && click(panel, "Desconectar")
-              && waitFor([&] { return says("datos borrados"); }), "panel: desconectar");
-        snap("spotify-conectar.png");
+        // Historial: aunque el archivo ya no esté se ve, pero no se carga.
+        auto* tree = list("Carpetas");
+        check(tree->getListBoxModel()->getNameForRow(1) == "Historial", "panel: historial en las carpetas");
+        tree->getListBoxModel()->listBoxItemClicked(1, juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0, 0, 0, 0, 0, tree, tree, {}, {}, {}, 1, false));
+        check(tree->getListBoxModel()->getNameForRow(2) == "30/12/2026, 22:41", "panel: con sus sesiones");
+        check(tracks->getListBoxModel()->getNameForRow(0) == "Perdida, Alguien", "panel: lo que sonó");
+        press(0, 60);
+        check(loadedDeck == -1, "panel: no carga lo que ya no está en el disco");
+        snap("historial.png");
     }
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
 }
