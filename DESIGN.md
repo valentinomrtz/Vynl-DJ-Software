@@ -93,6 +93,9 @@ prototipo sea idéntica.
 - La onda sigue al EQ, al filtro y a la ganancia: la altura de cada banda es la que suena. La vista
   general no cambia, para que siga sirviendo de mapa.
 - La vista general es más apagada que la onda, para no competir con ella.
+- Las canciones se arrastran de la lista a un deck, que se ilumina al pasar por encima. Con el dedo se
+  cogen moviéndolas de lado, porque en vertical se desplaza la lista.
+- «Archivos» muestra las carpetas de `Documentos/DJ` (ajuste `musicFolder`). Se busca dentro de la elegida.
 - En táctil, **la forma de onda es el jog**: arrastrar mueve, pellizcar amplía.
 - Local, SoundCloud y Spotify son secciones separadas: las condiciones de Spotify prohíben
   combinar su contenido con el de otros servicios

@@ -10,6 +10,7 @@
 #include "Theme.h"
 
 class MainComponent : public juce::Component,
+                      public juce::DragAndDropContainer,
                       private juce::AudioIODeviceCallback,
                       private juce::ChangeListener,
                       private juce::Timer {

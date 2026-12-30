@@ -16,13 +16,14 @@ struct SearchResult {
 // Buscador de la biblioteca, sin distinguir mayúsculas, tildes ni signos.
 class SearchIndex {
 public:
-    explicit SearchIndex(const std::vector<TrackInfo>& library);
+    // folders: nombre de la carpeta de cada canción, opcional. Solo cuenta al buscar en todo.
+    explicit SearchIndex(const std::vector<TrackInfo>& library, const std::vector<std::string>& folders = {});
     // Todas las palabras tienen que aparecer, aunque sea a medias. Sin texto, devuelve todo.
     SearchResult find(std::string_view text, SearchField field = SearchField::any) const;
 
 private:
     struct Entry {
-        std::string title, artist;
+        std::string title, artist, folder;
     };
     std::vector<Entry> entries_;
 };

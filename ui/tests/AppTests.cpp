@@ -93,6 +93,56 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
         auto* record = find<Cell>(app, "Grabar");
         record->onClick();
         check(!record->getToggleState(), "app: sin audio no se graba");
+        for (int d = 0; d < 2; ++d) { // soltar una canción en cada deck
+            auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, d == 0 ? "Play A" : "Play B")->getParentComponent());
+            const auto lost = folder.getChildFile(d == 0 ? "a.mp3" : "b.mp3");
+            const juce::DragAndDropTarget::SourceDetails song("vynl:" + lost.getFullPathName(), &app, {}), other("otra cosa", &app, {});
+            check(deck->isInterestedInDragSource(song) && !deck->isInterestedInDragSource(other), "app: el deck acepta canciones y nada más");
+            deck->itemDragEnter(song);
+            if (d == 0) snap(app, "app-arrastre.png");
+            if (arguments.size() < 2) deck->itemDropped(song);
+            else deck->itemDragExit(song);
+        }
+        if (arguments.size() > 1) { // arrastre de verdad, con la ventana fuera de la pantalla
+            app.setTopLeftPosition(-20000, -20000);
+            app.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+            app.setVisible(true);
+            frames(5);
+            auto* songs = find<juce::ListBox>(app, "Canciones");
+            const auto mouse = [&](juce::Point<int> at, int buttons) {
+                app.getPeer()->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse, at.toFloat(), juce::ModifierKeys(buttons),
+                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation, juce::Time::currentTimeMillis());
+                run(20);
+            };
+            const int row = 3, left = juce::ModifierKeys::leftButtonModifier;
+            auto at = app.getLocalPoint(songs, juce::Point<int>(200, row * songs->getRowHeight() + 20));
+            const auto target = app.getLocalPoint(find<Cell>(app, "Play B"), juce::Point<int>(80, -100));
+            const auto name = songs->getListBoxModel()->getNameForRow(row);
+            mouse(at, 0);
+            mouse(at, left);
+            for (int i = 1; i <= 10; ++i) mouse(at + (target - at) * i / 10, left);
+            const bool dragging = app.isDragAndDropActive();
+            snap(app, "app-soltar.png");
+            mouse(target, 0);
+            frames(200);
+            const auto* loadedB = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play B")->getParentComponent())->track();
+            check(dragging && loadedB != nullptr && name.startsWith(loadedB->title), "app: arrastrar una canción al deck B la carga");
+            app.removeFromDesktop();
+        }
+        auto* folders = find<juce::ListBox>(app, "Carpetas");
+        check(folders != nullptr && folders->isVisible(), "app: hay carpetas");
+        if (arguments.size() > 1) {
+            auto* model = folders->getListBoxModel();
+            for (int row = 0; row < model->getNumRows(); ++row)
+                if (model->getNameForRow(row) == "Techno") {
+                    const juce::MouseEvent click(juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0, 0, 0, 0, 0, folders, folders, {}, {}, {}, 1, false);
+                    model->listBoxItemClicked(row, click);
+                    break;
+                }
+            frames(5);
+            snap(app, "app-carpetas.png");
+            model->listBoxItemClicked(0, juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0, 0, 0, 0, 0, folders, folders, {}, {}, {}, 1, false));
+        }
         auto* search = find<juce::TextEditor>(app, "Buscar");
         search->setText("remix");
         frames(5);

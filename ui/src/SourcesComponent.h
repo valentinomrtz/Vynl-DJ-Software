@@ -1,8 +1,10 @@
 #pragma once
+#include <set>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Controls.h"
 #include "services/RemoteSource.h"
 #include "services/TraktorCollection.h"
+#include "vynl/Folders.h"
 #include "vynl/Search.h"
 
 // Navegador de música: biblioteca local, Spotify y SoundCloud.
@@ -11,7 +13,8 @@
 class SourcesComponent : public juce::Component {
 public:
     using Services = std::array<std::unique_ptr<RemoteSource>, 2>; // Spotify y SoundCloud
-    SourcesComponent(Services services, const juce::File& traktorCollection);
+    // music: carpeta cuya organización se muestra; puede no existir.
+    SourcesComponent(Services services, const juce::File& traktorCollection, const juce::File& music = {});
     ~SourcesComponent() override;
 
     struct Reference {
@@ -20,6 +23,10 @@ public:
     };
     std::function<void(int deck, const LocalTrack&)> onLoad;
     std::function<Reference()> reference; // para el filtro de compatibles
+
+    // Lo que se arrastra desde la lista a un deck.
+    static bool isTrackDrag(const juce::var& description) { return description.toString().startsWith("vynl:"); }
+    static juce::File draggedFile(const juce::var& description) { return juce::File(description.toString().substring(5)); }
 
     LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
     void focusSearch();
@@ -34,6 +41,7 @@ private:
         LocalCollection collection;
         std::unique_ptr<vynl::SearchIndex> index;
         std::unique_ptr<vynl::LocalMatcher> matcher;
+        std::vector<vynl::Folder> folders;
     };
     struct Row {
         RemoteTrack track;
@@ -52,6 +60,13 @@ private:
         void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { activated(row); }
         void listBoxItemClicked(int row, const juce::MouseEvent& e) override { clicked(row, e); }
         void returnKeyPressed(int row) override { activated(row); }
+        std::function<juce::var(int)> dragged = [](int) { return juce::var(); };
+        juce::var getDragSourceDescription(const juce::SparseSet<int>& rows) override { return dragged(rows.isEmpty() ? -1 : rows[0]); }
+        bool mayDragToExternalWindows() const override { return false; }
+    };
+    // Al arrastrar enseña el nombre de la canción, no la fila entera.
+    struct TrackList : juce::ListBox {
+        juce::ScaledImage createSnapshotOfRows(const juce::SparseSet<int>& rows, int& x, int& y) override;
     };
     struct Keys : juce::KeyListener {
         std::function<bool(const juce::KeyPress&)> pressed;
@@ -60,7 +75,12 @@ private:
     enum Source { local, spotify, soundcloud };
 
     RemoteSource& remote() { return *services_[current_ == soundcloud ? 1u : 0u]; }
-    void loadLibrary(const juce::File& file);
+    void loadLibrary(const juce::File& file, const juce::File& music);
+    void showFolders();
+    void openFolder(int row);
+    void drawFolder(int row, juce::Graphics& g, int width, int height, bool selected);
+    bool expandable(int folder) const;
+    juce::var dragDescription(int row) const;
     void select(Source source);
     void showConnected();
     void connect();
@@ -97,7 +117,11 @@ private:
     Cell tabs_[3], fields_[3], clear_, compatible_{"Compatibles"}, open_, connect_, disconnect_{"Desconectar"}, portal_, copy_{"Copiar"};
     std::array<juce::File, 2> loaded_;
     juce::Rectangle<int> header_, lens_;
-    juce::ListBox playlistBox_, trackBox_;
+    juce::ListBox playlistBox_; // carpetas o listas, según la fuente
+    TrackList trackBox_;
+    std::vector<int> visibleFolders_; // -1 = todas
+    std::set<int> openFolders_;
+    int folder_ = -1; // la elegida
     juce::TextEditor search_, clientId_, clientSecret_;
     juce::Label status_, help_, redirect_;
 

@@ -5,7 +5,8 @@
 #include "WaveformViews.h"
 #include "vynl/Engine.h"
 
-class DeckComponent : public juce::Component, public juce::FileDragAndDropTarget {
+class DeckComponent : public juce::Component, public juce::FileDragAndDropTarget,
+                      public juce::DragAndDropTarget {
 public:
     DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, int deck);
     void setOther(const DeckComponent& other) { other_ = &other; }
@@ -28,9 +29,18 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override { return files.size() == 1; }
-    void filesDropped(const juce::StringArray& files, int, int) override { onFileDropped(juce::File(files[0])); }
+    void filesDropped(const juce::StringArray& files, int, int) override { highlight(false); onFileDropped(juce::File(files[0])); }
+    void fileDragEnter(const juce::StringArray&, int, int) override { highlight(true); }
+    void fileDragExit(const juce::StringArray&) override { highlight(false); }
+    // Canciones arrastradas desde la lista.
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails&) override { highlight(true); }
+    void itemDragExit(const SourceDetails&) override { highlight(false); }
+    void paintOverChildren(juce::Graphics& g) override;
 
 private:
+    void highlight(bool on) { dropHere_ = on; repaint(); }
     void finishLoad(LoadResult result);
     void confirmLoad();
     void cue(bool down);
@@ -63,7 +73,7 @@ private:
     int loopBeats_ = 0;
     bool audioRunning_ = false, releasePending_ = false, loading_ = false;
     juce::String status_, shownTime_;
-    bool statusIsError_ = false;
+    bool statusIsError_ = false, dropHere_ = false;
     juce::uint32 statusUntil_ = 0; // 0 = no caduca
     int shownBeat_ = -1;
     float shownPhase_ = 0.0f;

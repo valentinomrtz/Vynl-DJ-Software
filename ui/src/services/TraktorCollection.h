@@ -17,7 +17,7 @@ struct LocalTrack {
 
 struct LocalCollection {
     std::vector<LocalTrack> tracks; // solo las que existen en disco
-    int missing = 0;                // entradas cuyo archivo ya no está
+    int missing = 0;                // entradas cuyo archivo ya no está, ni con otro nombre de carpeta
 };
 
 // Lee la colección de Traktor. Nunca la modifica.
@@ -25,3 +25,6 @@ namespace traktor {
 juce::File findCollection(); // la de la versión más reciente
 LocalCollection read(const juce::File& nml);
 }
+
+// Añade los archivos de audio de la carpeta que no estén ya, con el nombre como título.
+void addFolder(LocalCollection& collection, const juce::File& folder);

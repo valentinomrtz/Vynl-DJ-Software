@@ -22,7 +22,7 @@ bool isServicePage(const juce::String& url) {
 }
 }
 
-SourcesComponent::SourcesComponent(Services services, const juce::File& collection)
+SourcesComponent::SourcesComponent(Services services, const juce::File& collection, const juce::File& music)
     : services_(std::move(services)) {
     const char* names[] = {"Archivos", "Spotify", "SoundCloud"};
     for (int i = 0; i < 3; ++i) {
@@ -48,13 +48,20 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
     clear_.onClick = [this] { clearSearch(); };
     addChildComponent(clear_);
 
-    playlistModel_.count = [this] { return static_cast<int>(playlists_.size()); };
+    playlistModel_.count = [this] { return static_cast<int>(current_ == local ? visibleFolders_.size() : playlists_.size()); };
     playlistModel_.name = [this](int row) {
+        if (current_ == local) {
+            if (!juce::isPositiveAndBelow(row, visibleFolders_.size()) || library_ == nullptr) return juce::String();
+            const int f = visibleFolders_[static_cast<size_t>(row)];
+            return f < 0 ? juce::String("Todas") : utf8(library_->folders[static_cast<size_t>(f)].name.c_str());
+        }
         return juce::isPositiveAndBelow(row, playlists_.size()) ? playlists_[static_cast<size_t>(row)].name : juce::String();
     };
-    playlistModel_.selected = [this](int row) { if (row >= 0) openPlaylist(row); };
+    playlistModel_.selected = [this](int row) { if (row >= 0 && current_ != local) openPlaylist(row); };
+    playlistModel_.clicked = [this](int row, const juce::MouseEvent&) { if (current_ == local) openFolder(row); };
     playlistModel_.activated = [](int) {};
     playlistModel_.draw = [this](int row, juce::Graphics& g, int w, int h, bool on) {
+        if (current_ == local) return drawFolder(row, g, w, h, on);
         if (!juce::isPositiveAndBelow(row, playlists_.size())) return;
         const auto& list = playlists_[static_cast<size_t>(row)];
         g.fillAll(on ? theme::text : theme::background);
@@ -74,6 +81,7 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
     trackModel_.selected = [this](int) { updateButtons(); };
     trackModel_.activated = [this](int row) { loadRow(row, 0); };
     trackModel_.draw = [this](int row, juce::Graphics& g, int w, int h, bool on) { drawTrack(row, g, w, h, on); };
+    trackModel_.dragged = [this](int row) { return dragDescription(row); };
     trackModel_.clicked = [this](int row, const juce::MouseEvent& e) {
         const int fromRight = trackBox_.getVisibleRowWidth() - e.x;
         if (fromRight < 2 * kLoadCell) loadRow(row, fromRight < kLoadCell ? 1 : 0);
@@ -127,7 +135,7 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
     status_.setVisible(true);
     lookAndFeelChanged();
     select(local);
-    loadLibrary(collection);
+    loadLibrary(collection, music);
 }
 
 SourcesComponent::~SourcesComponent() {
@@ -161,8 +169,8 @@ void SourcesComponent::fetch(Work work, Done done) {
     });
 }
 
-void SourcesComponent::loadLibrary(const juce::File& file) {
-    diskPool_.addJob([safe = SafePointer(this), file] {
+void SourcesComponent::loadLibrary(const juce::File& file, const juce::File& music) {
+    diskPool_.addJob([safe = SafePointer(this), file, music] {
         auto library = std::make_shared<Library>();
         juce::String error;
         try {
@@ -171,16 +179,36 @@ void SourcesComponent::loadLibrary(const juce::File& file) {
         } catch (const ServiceError& e) {
             error = e.text();
         }
+        addFolder(library->collection, music);
+        if (!library->collection.tracks.empty()) error.clear();
+        std::vector<std::vector<std::string>> paths;
+        std::vector<std::string> folderNames;
+        for (const auto& t : library->collection.tracks) {
+            const auto parent = t.file.getParentDirectory();
+            juce::StringArray parts;
+            if (music != juce::File() && (parent == music || parent.isAChildOf(music))) {
+                if (parent != music) parts.addTokens(parent.getRelativePathFrom(music).replaceCharacter('\\', '/'), "/", "");
+            } else {
+                parts.add("Otras carpetas");
+                parts.add(parent.getFileName());
+            }
+            std::vector<std::string> path;
+            for (const auto& part : parts) path.push_back(part.toStdString());
+            folderNames.push_back(parts.joinIntoString(" ").toStdString());
+            paths.push_back(std::move(path));
+        }
+        library->folders = vynl::buildFolders(paths);
         std::vector<vynl::TrackInfo> infos;
         for (const auto& t : library->collection.tracks) {
             infos.push_back({t.title.toStdString(), t.artist.toStdString(), t.seconds});
         }
-        library->index = std::make_unique<vynl::SearchIndex>(infos);
+        library->index = std::make_unique<vynl::SearchIndex>(infos, folderNames);
         library->matcher = std::make_unique<vynl::LocalMatcher>(infos);
         juce::MessageManager::callAsync([safe, library, error] {
             if (safe == nullptr) return;
             safe->library_ = library;
             if (safe->current_ != local) return safe->matchRows();
+            safe->showFolders();
             safe->filterLocal();
             if (error.isNotEmpty()) safe->status(error, true);
         });
@@ -197,8 +225,9 @@ void SourcesComponent::select(Source source) {
     search_.setText({}, false);
     clientSecret_.clear();
     playlists_.clear();
+    playlistBox_.setTitle(source == local ? "Carpetas" : "Listas");
     playlistBox_.deselectAllRows();
-    playlistBox_.updateContent();
+    showFolders();
     rows_.clear();
     trackBox_.deselectAllRows();
     trackBox_.updateContent();
@@ -317,6 +346,94 @@ void SourcesComponent::enterList() {
     trackBox_.selectRow(0);
 }
 
+bool SourcesComponent::expandable(int f) const {
+    const auto next = static_cast<size_t>(f) + 1;
+    return next < library_->folders.size() && library_->folders[next].parent == f;
+}
+
+// Primer nivel siempre a la vista; lo de dentro, solo de las carpetas abiertas.
+void SourcesComponent::showFolders() {
+    visibleFolders_.clear();
+    int selected = 0;
+    if (current_ == local && library_ != nullptr) {
+        visibleFolders_.push_back(-1);
+        for (int f = 0; f < static_cast<int>(library_->folders.size()); ++f) {
+            bool visible = true;
+            for (int up = library_->folders[static_cast<size_t>(f)].parent; up >= 0; up = library_->folders[static_cast<size_t>(up)].parent)
+                visible = visible && openFolders_.count(up) != 0;
+            if (!visible) continue;
+            if (f == folder_) selected = static_cast<int>(visibleFolders_.size());
+            visibleFolders_.push_back(f);
+        }
+    }
+    playlistBox_.updateContent();
+    if (!visibleFolders_.empty()) playlistBox_.selectRow(selected, true);
+    playlistBox_.repaint();
+}
+
+void SourcesComponent::openFolder(int row) {
+    if (!juce::isPositiveAndBelow(row, visibleFolders_.size())) return;
+    const int f = visibleFolders_[static_cast<size_t>(row)];
+    if (f >= 0 && expandable(f)) {
+        // El primer toque la abre; el segundo, con ella ya elegida, la cierra.
+        if (openFolders_.count(f) == 0) openFolders_.insert(f);
+        else if (f == folder_) openFolders_.erase(f);
+    }
+    folder_ = f;
+    showFolders();
+    filterLocal();
+}
+
+void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool on) {
+    if (!juce::isPositiveAndBelow(row, visibleFolders_.size()) || library_ == nullptr) return;
+    const int f = visibleFolders_[static_cast<size_t>(row)];
+    const auto* folder = f >= 0 ? &library_->folders[static_cast<size_t>(f)] : nullptr;
+    const auto ink = on ? juce::Colours::black : theme::text, dim = on ? juce::Colours::black : theme::dimText;
+    g.fillAll(on ? theme::text : theme::background);
+    const int left = 12 + (folder != nullptr ? folder->depth * 18 : 0);
+    if (folder != nullptr && expandable(f)) {
+        const float x = static_cast<float>(left) + 4.0f, y = 0.5f * static_cast<float>(h);
+        juce::Path arrow;
+        if (openFolders_.count(f) != 0) arrow.addTriangle(x - 5.0f, y - 3.0f, x + 5.0f, y - 3.0f, x, y + 4.0f);
+        else arrow.addTriangle(x - 3.0f, y - 5.0f, x + 4.0f, y, x - 3.0f, y + 5.0f);
+        g.setColour(dim);
+        g.fillPath(arrow);
+    }
+    const int text = left + 16;
+    g.setColour(ink);
+    g.setFont(folder == nullptr || folder->depth == 0 ? theme::strong(14.0f) : theme::body(14.0f));
+    g.drawText(playlistModel_.name(row), text, 0, w - text - 56, h, juce::Justification::centredLeft);
+    g.setColour(dim);
+    g.setFont(theme::body(13.0f));
+    g.drawText(juce::String(folder != nullptr ? folder->tracks.size() : library_->collection.tracks.size()), w - 56, 0, 44, h, juce::Justification::centredRight);
+}
+
+juce::var SourcesComponent::dragDescription(int row) const {
+    const auto* track = localTrack(row);
+    if (track == nullptr) return {};
+    // Con el dedo, en vertical se desplaza la lista: solo se coge la canción moviéndola de lado.
+    if (const auto* source = juce::Desktop::getInstance().getDraggingMouseSource(0); source != nullptr && source->isTouch()) {
+        const auto moved = source->getScreenPosition() - source->getLastMouseDownPosition();
+        if (std::abs(moved.x) < 24.0f || std::abs(moved.x) < 1.5f * std::abs(moved.y)) return {};
+    }
+    return "vynl:" + track->file.getFullPathName();
+}
+
+juce::ScaledImage SourcesComponent::TrackList::createSnapshotOfRows(const juce::SparseSet<int>& rows, int& x, int& y) {
+    const auto name = rows.isEmpty() ? juce::String() : getListBoxModel()->getNameForRow(rows[0]);
+    const auto at = getMouseXYRelative();
+    x = at.x + 14; // junto al cursor, sin taparlo
+    y = at.y + 10;
+    juce::Image image(juce::Image::ARGB, 280 * 2, 34 * 2, true);
+    juce::Graphics g(image);
+    g.addTransform(juce::AffineTransform::scale(2.0f));
+    g.fillAll(theme::text);
+    g.setColour(juce::Colours::black);
+    g.setFont(theme::strong(14.0f));
+    g.drawText(name, 10, 0, 260, 34, juce::Justification::centredLeft);
+    return {image, 2.0};
+}
+
 void SourcesComponent::filterLocal() {
     if (library_ == nullptr) return;
     const auto field = fields_[1].getToggleState() ? vynl::SearchField::title
@@ -330,7 +447,13 @@ void SourcesComponent::filterLocal() {
         compatible_.setToggleState(false, juce::dontSendNotification);
         return status(utf8("Carga antes un track con BPM para buscar compatibles"), true);
     }
+    const std::vector<int>* inside = juce::isPositiveAndBelow(folder_, library_->folders.size()) ? &library_->folders[static_cast<size_t>(folder_)].tracks : nullptr;
+    int elsewhere = 0;
     for (const int row : found.rows) {
+        if (inside != nullptr && !std::binary_search(inside->begin(), inside->end(), row)) {
+            ++elsewhere;
+            continue;
+        }
         const auto i = static_cast<size_t>(row);
         if (near.bpm > 0.0 && !(vynl::compatible(near.key, tracks[i].key) && std::abs(tracks[i].bpm / near.bpm - 1.0) <= 0.06)) continue;
         rows_.push_back({{tracks[i].title, tracks[i].artist, {}, tracks[i].seconds, true},
@@ -341,10 +464,10 @@ void SourcesComponent::filterLocal() {
     trackBox_.repaint();
     trackBox_.scrollToEnsureRowIsOnscreen(0);
     auto text = songs(rows_.size());
-    if (rows_.empty() && typed.isNotEmpty()) text = "Nada con ese nombre";
+    if (rows_.empty() && typed.isNotEmpty()) text = elsewhere > 0 ? utf8("Nada en esta carpeta; ") + juce::String(elsewhere) + " en las otras" : juce::String("Nada con ese nombre");
     else if (found.approximate) text << (rows_.size() == 1 ? " parecida" : " parecidas");
-    if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && near.bpm <= 0.0)
-        text << utf8(". Otras ") << missing << utf8(" de Traktor no están en su carpeta");
+    if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && inside == nullptr && near.bpm <= 0.0)
+        text << utf8(". Otras ") << missing << utf8(" de Traktor ya no están en el disco");
     status(text);
     updateButtons();
 }
@@ -484,7 +607,7 @@ void SourcesComponent::updateButtons() {
     const int row = trackBox_.getSelectedRow();
     const bool selected = juce::isPositiveAndBelow(row, rows_.size());
 
-    playlistBox_.setVisible(connected);
+    playlistBox_.setVisible(connected || !remoteView);
     trackBox_.setVisible(!form);
     compatible_.setVisible(!remoteView);
     open_.setVisible(connected);

@@ -55,9 +55,10 @@ bool similar(const std::string& text, const Words& wanted) {
 }
 } // namespace
 
-SearchIndex::SearchIndex(const std::vector<TrackInfo>& library) {
+SearchIndex::SearchIndex(const std::vector<TrackInfo>& library, const std::vector<std::string>& folders) {
     entries_.reserve(library.size());
-    for (const auto& info : library) entries_.push_back({simplify(info.title), simplify(info.artist)});
+    for (std::size_t i = 0; i < library.size(); ++i)
+        entries_.push_back({simplify(library[i].title), simplify(library[i].artist), i < folders.size() ? simplify(folders[i]) : std::string()});
 }
 
 SearchResult SearchIndex::find(std::string_view text, SearchField field) const {
@@ -75,6 +76,8 @@ SearchResult SearchIndex::find(std::string_view text, SearchField field) const {
             // Con palabras de las dos cosas a la vez: "daft one more".
             if (field == SearchField::any && !best)
                 if (test(e.artist + ' ' + e.title)) best = 3;
+            if (field == SearchField::any && !best && !e.folder.empty())
+                if (test(e.artist + ' ' + e.title + ' ' + e.folder)) best = 4;
             if (best) found.emplace_back(*best, static_cast<int>(i));
         }
     };

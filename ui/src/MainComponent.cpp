@@ -9,6 +9,12 @@ constexpr juce::int64 kMinFreeSpace = 500'000'000; // al grabar
 constexpr auto kDeviceKey = "audioDevice";
 constexpr auto kProfileKey = "colourProfile";
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
+
+juce::File musicFolder(const juce::PropertiesFile& settings) {
+    const auto chosen = settings.getValue("musicFolder");
+    return juce::File::isAbsolutePath(chosen) ? juce::File(chosen)
+        : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("DJ");
+}
 }
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
@@ -19,7 +25,7 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
       cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
       split_("DIVIDIR"), audio_("Audio"), record_("REC", [] { return theme::error; }),
       sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
-               traktor::findCollection()) {
+               traktor::findCollection(), musicFolder(settings)) {
     const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
     for (int i = 0; i < static_cast<int>(theme::profiles().size()); ++i) {
         const auto& profile = theme::profiles()[static_cast<size_t>(i)];

@@ -1,6 +1,8 @@
 #include "TraktorCollection.h"
 #include <juce_data_structures/juce_data_structures.h>
 #include "ServiceError.h"
+#include <algorithm>
+#include <set>
 
 juce::File traktor::findCollection() {
     const auto root = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Native Instruments");
@@ -20,6 +22,8 @@ LocalCollection traktor::read(const juce::File& nml) {
     if (entries == nullptr) throw ServiceError(juce::String::fromUTF8("No se puede leer la colección de Traktor."));
 
     LocalCollection result;
+    juce::StringArray missing;
+    std::set<juce::String> present;
     for (const auto* entry : entries->getChildWithTagNameIterator("ENTRY")) {
         const auto* location = entry->getChildByName("LOCATION");
         if (location == nullptr) continue;
@@ -29,7 +33,8 @@ LocalCollection traktor::read(const juce::File& nml) {
             + location->getStringAttribute("DIR").replace("/:", "/") + location->getStringAttribute("FILE");
         if (!juce::File::isAbsolutePath(path)) continue;
         const juce::File file(path);
-        if (!file.existsAsFile()) { ++result.missing; continue; }
+        if (!file.existsAsFile()) { missing.add(file.getFileName().toLowerCase()); continue; }
+        present.insert(file.getFileName().toLowerCase());
         const auto* info = entry->getChildByName("INFO");
         LocalTrack track;
         track.title = entry->getStringAttribute("TITLE");
@@ -52,5 +57,20 @@ LocalCollection traktor::read(const juce::File& nml) {
         }
         result.tracks.push_back(std::move(track));
     }
+    // Si las canciones se han cambiado de carpeta, Traktor guarda también la entrada antigua.
+    result.missing = static_cast<int>(std::count_if(missing.begin(), missing.end(), [&](const auto& name) { return present.count(name) == 0; }));
     return result;
+}
+
+void addFolder(LocalCollection& collection, const juce::File& folder) {
+    if (!folder.isDirectory()) return;
+    std::set<juce::File> known;
+    for (const auto& track : collection.tracks) known.insert(track.file);
+    for (const auto& file : folder.findChildFiles(juce::File::findFiles | juce::File::ignoreHiddenFiles, true, "*.mp3;*.wav;*.flac;*.ogg;*.aif;*.aiff;*.m4a")) {
+        if (known.count(file) != 0) continue;
+        LocalTrack track;
+        track.file = file;
+        track.title = file.getFileNameWithoutExtension();
+        collection.tracks.push_back(std::move(track));
+    }
 }

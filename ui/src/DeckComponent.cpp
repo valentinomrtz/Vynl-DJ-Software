@@ -1,6 +1,7 @@
 #include "DeckComponent.h"
 #include <cmath>
 #include <numbers>
+#include "SourcesComponent.h"
 #include "vynl/Key.h"
 
 namespace {
@@ -319,6 +320,25 @@ void DeckComponent::paint(juce::Graphics& g) {
     g.setColour(theme::text);
     g.setFont(theme::label(12.0f));
     g.drawText(juce::String::formatted("%+.2f", tempo_.getValue()), tempoText_, juce::Justification::centred);
+}
+
+bool DeckComponent::isInterestedInDragSource(const SourceDetails& details) { return SourcesComponent::isTrackDrag(details.description); }
+
+void DeckComponent::itemDropped(const SourceDetails& details) {
+    highlight(false);
+    onFileDropped(SourcesComponent::draggedFile(details.description));
+}
+
+void DeckComponent::paintOverChildren(juce::Graphics& g) {
+    if (!dropHere_) return;
+    const bool busy = state_.playing; // sonando no se puede cargar
+    g.setColour(busy ? theme::error : theme::decks[static_cast<size_t>(mirrored_)].main);
+    g.drawRect(getLocalBounds(), 4);
+    const auto box = detail_.getBounds().withSizeKeepingCentre(std::min(300, detail_.getWidth()), 44);
+    g.fillRect(box);
+    g.setColour(juce::Colours::black);
+    g.setFont(theme::strong(16.0f));
+    g.drawText(busy ? utf8("Está sonando: páralo antes") : juce::String("Soltar en ") + (mirrored_ ? "B" : "A"), box, juce::Justification::centred);
 }
 
 void DeckComponent::resized() {

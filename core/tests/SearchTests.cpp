@@ -1,3 +1,4 @@
+#include "vynl/Folders.h"
 #include "vynl/Search.h"
 #include <catch2/catch_test_macros.hpp>
 
@@ -37,4 +38,23 @@ TEST_CASE("Con erratas propone parecidas") {
     CHECK(library.find("thunderstrcuk").rows == Rows{4});
     CHECK(library.find("xyz").rows.empty());
     CHECK_FALSE(library.find("time").approximate);
+}
+
+TEST_CASE("Buscar por el nombre de la carpeta") {
+    const SearchIndex index({{"Schranz Attack", "Uno"}, {"Otra", "Dos"}, {"Nada", "Tres"}}, {"Techno Peak Time", "Techno Schranz", "House"});
+    CHECK(index.find("schranz").rows == Rows{0, 1}); // antes el título que la carpeta
+    CHECK(index.find("dos schranz").rows == Rows{1});
+    CHECK(index.find("schranz", SearchField::title).rows == Rows{0});
+}
+
+TEST_CASE("Arbol de carpetas") {
+    const auto f = buildFolders({{"Trance", "Hard Trance"}, {"Techno", "Schranz"}, {"Remember", "Mákina"}, {"Techno"}, {}, {"Techno", "Acid"}});
+    REQUIRE(f.size() == 7);
+    CHECK(f[0].name == "Remember");
+    CHECK(f[2].name == "Techno");
+    CHECK(f[2].tracks == Rows{1, 3, 5}); // con las de dentro
+    CHECK(f[3].name == "Acid");
+    CHECK(f[3].parent == 2);
+    CHECK(f[3].depth == 1);
+    CHECK(f[4].tracks == Rows{1});
 }
