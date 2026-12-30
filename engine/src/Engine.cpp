@@ -2,6 +2,7 @@
 #include "ChannelStrip.h"
 #include "Deck.h"
 #include "FxRack.h"
+#include "Limiter.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -35,6 +36,11 @@ struct Engine::Channel {
     ChannelStrip strip;
     double firstBeat = 0.0;
     double framesPerBeat = 0.0; // 0 = sin rejilla
+    double loopIn = -1.0;       // marcado y a la espera de la salida
+    double beat() const noexcept { return (deck.position() - firstBeat) / framesPerBeat; }
+    double snapped(bool quantize) const noexcept {
+        return quantize && framesPerBeat > 0.0 ? std::max(0.0, firstBeat + std::round(beat()) * framesPerBeat) : deck.position();
+    }
     double tempoNow = 1.0;
     float volumeNow = 1.0f;
     float pflNow = 0.0f;
@@ -69,6 +75,8 @@ struct Engine::Channel {
     std::atomic<double> loopStart{0.0};
     std::atomic<double> loopEnd{0.0};
     std::atomic<float> peak{0.0f};
+    std::atomic<bool> reverse{false}, slip{false}, scratching{false};
+    std::atomic<double> slipPosition{-1.0};
 
     fx::Clock advanceClock(double outputRate) noexcept {
         if (deck.track() != nullptr && framesPerBeat > 0.0 && deck.playing()) {
@@ -86,6 +94,7 @@ Engine::Engine(int deckCount) {
         for (auto& amount : unit.amount) amount.store(0.5f, std::memory_order_relaxed);
     if (deckCount < 1) throw std::invalid_argument("El motor necesita al menos un deck");
     for (int i = 0; i < deckCount; ++i) channels_.push_back(std::make_unique<Channel>());
+    limiter_ = std::make_unique<Limiter>();
     owned_.reserve(kMaxTracksAlive);
     prepare(48000.0);
 }
@@ -97,6 +106,7 @@ void Engine::prepare(double sampleRate) {
         throw std::invalid_argument("Frecuencia de muestreo no válida");
     outputRate_ = sampleRate;
     smoothing_ = static_cast<float>(1.0 - std::exp(-1.0 / (kSmoothingSeconds * sampleRate)));
+    limiter_->prepare(sampleRate);
     for (auto& channel : channels_) {
         channel->deck.prepare(sampleRate);
         channel->strip.prepare(sampleRate);
@@ -137,6 +147,30 @@ bool Engine::setGrid(int deck, double firstBeat, double framesPerBeat) {
 }
 bool Engine::alignBeats(int deck, int reference) {
     return validDeck(reference) && reference != deck && send(CommandType::alignBeats, deck, reference);
+}
+
+bool Engine::jumpTo(int deck, double frame, bool quantize) {
+    return std::isfinite(frame) && send(CommandType::jumpTo, deck, frame, nullptr, quantize ? 1.0 : 0.0);
+}
+bool Engine::release(int deck) { return send(CommandType::release, deck); }
+bool Engine::jumpBeats(int deck, double beats) { return std::isfinite(beats) && send(CommandType::jumpBeats, deck, beats); }
+bool Engine::loopBeats(int deck, double beats, bool quantize, bool roll) {
+    return std::isfinite(beats) && beats > 0.0
+        && send(CommandType::loopBeats, deck, beats, nullptr, (quantize ? 1.0 : 0.0) + (roll ? 2.0 : 0.0));
+}
+bool Engine::loopIn(int deck, bool quantize) { return send(CommandType::loopIn, deck, quantize ? 1.0 : 0.0); }
+bool Engine::loopOut(int deck, bool quantize) { return send(CommandType::loopOut, deck, quantize ? 1.0 : 0.0); }
+bool Engine::scaleLoop(int deck, double factor) {
+    return std::isfinite(factor) && factor > 0.0 && send(CommandType::scaleLoop, deck, factor);
+}
+bool Engine::moveLoop(int deck, double beats) { return std::isfinite(beats) && send(CommandType::moveLoop, deck, beats); }
+bool Engine::setSlip(int deck, bool on) { return send(CommandType::setSlip, deck, on ? 1.0 : 0.0); }
+bool Engine::setReverse(int deck, bool on) { return send(CommandType::setReverse, deck, on ? 1.0 : 0.0); }
+bool Engine::censor(int deck, bool on) { return send(CommandType::censor, deck, on ? 1.0 : 0.0); }
+bool Engine::touch(int deck, bool on) { return send(CommandType::touch, deck, on ? 1.0 : 0.0); }
+bool Engine::scratch(int deck, double frames) { return std::isfinite(frames) && send(CommandType::scratch, deck, frames); }
+bool Engine::setPlatter(int deck, double start, double brake) {
+    return std::isfinite(start) && std::isfinite(brake) && send(CommandType::setPlatter, deck, start, nullptr, brake);
 }
 
 void Engine::collect() {
@@ -209,7 +243,9 @@ DeckState Engine::readDeck(int deck) {
             c.position.load(std::memory_order_relaxed), c.cuePoint.load(std::memory_order_relaxed),
             c.looping.load(std::memory_order_relaxed), c.loopStart.load(std::memory_order_relaxed),
             c.loopEnd.load(std::memory_order_relaxed),
-            c.peak.exchange(0.0f, std::memory_order_relaxed)};
+            c.peak.exchange(0.0f, std::memory_order_relaxed),
+            c.reverse.load(std::memory_order_relaxed), c.slip.load(std::memory_order_relaxed),
+            c.scratching.load(std::memory_order_relaxed), c.slipPosition.load(std::memory_order_relaxed)};
 }
 
 std::array<float, 3> Engine::bandLevels(int deck) const {
@@ -240,6 +276,7 @@ void Engine::apply(const Command& command) noexcept {
                 channel.pending[static_cast<std::size_t>(channel.pendingCount++)] = old;
             deck.load(command.track);
             channel.framesPerBeat = 0.0;
+            channel.loopIn = -1.0;
             break;
         case CommandType::play: deck.play(); break;
         case CommandType::pause: deck.pause(); break;
@@ -253,6 +290,63 @@ void Engine::apply(const Command& command) noexcept {
             channel.firstBeat = command.value;
             channel.framesPerBeat = command.second;
             break;
+        case CommandType::release: deck.release(); break;
+        case CommandType::setSlip: deck.setSlip(command.value > 0.5); break;
+        case CommandType::setReverse: deck.setReverse(command.value > 0.5); break;
+        case CommandType::censor: deck.censor(command.value > 0.5); break;
+        case CommandType::touch: deck.touch(command.value > 0.5); break;
+        case CommandType::scratch: deck.scratch(command.value); break;
+        case CommandType::setPlatter: deck.setPlatter(command.value, command.second); break;
+        case CommandType::jumpTo: {
+            double target = command.value;
+            if (command.second > 0.5 && channel.framesPerBeat > 0.0 && deck.playing()) {
+                // Se cae en el mismo punto del golpe en el que se estaba.
+                const double wanted = (target - channel.firstBeat) / channel.framesPerBeat;
+                const double difference = channel.beat() - wanted;
+                target += (difference - std::round(difference)) * channel.framesPerBeat;
+            }
+            deck.hold(target);
+            break;
+        }
+        case CommandType::jumpBeats: {
+            if (channel.framesPerBeat <= 0.0 || deck.track() == nullptr) break;
+            double target = deck.position() + command.value * channel.framesPerBeat;
+            if (target < 0.0) target += std::ceil(-target / channel.framesPerBeat) * channel.framesPerBeat;
+            if (target < static_cast<double>(deck.track()->frames())) deck.seek(target);
+            break;
+        }
+        case CommandType::loopBeats: {
+            if (channel.framesPerBeat <= 0.0) break;
+            const bool roll = command.second > 1.5, quantize = command.second > 2.5 || (command.second > 0.5 && !roll);
+            const double unit = std::min(1.0, command.value);
+            double start = deck.position();
+            if (deck.looping()) start = deck.loopStart(); // cambiar el largo no mueve la entrada
+            else if (quantize) start = channel.firstBeat + std::floor(channel.beat() / unit + 0.05) * unit * channel.framesPerBeat;
+            const double end = start + command.value * channel.framesPerBeat;
+            if (start < 0.0) break;
+            roll ? deck.roll(start, end) : deck.setLoop(start, end);
+            break;
+        }
+        case CommandType::loopIn: channel.loopIn = deck.track() != nullptr ? channel.snapped(command.value > 0.5) : -1.0; break;
+        case CommandType::loopOut: {
+            if (channel.loopIn < 0.0) break;
+            double end = channel.snapped(command.value > 0.5);
+            if (end <= channel.loopIn && channel.framesPerBeat > 0.0) end = channel.loopIn + channel.framesPerBeat;
+            deck.setLoop(channel.loopIn, end);
+            break;
+        }
+        case CommandType::scaleLoop:
+            if (deck.looping()) deck.setLoop(deck.loopStart(), deck.loopStart() + (deck.loopEnd() - deck.loopStart()) * command.value);
+            break;
+        case CommandType::moveLoop: {
+            if (!deck.looping() || channel.framesPerBeat <= 0.0) break;
+            const double shift = command.value * channel.framesPerBeat;
+            const double start = deck.loopStart() + shift, end = deck.loopEnd() + shift;
+            if (start < 0.0 || end > static_cast<double>(deck.track()->frames())) break;
+            const double position = deck.position() + shift;
+            deck.shiftLoop(start, end, position);
+            break;
+        }
         case CommandType::alignBeats: {
             const auto& other = *channels_[static_cast<std::size_t>(command.value)];
             if (channel.framesPerBeat <= 0.0 || other.framesPerBeat <= 0.0 || other.deck.track() == nullptr) break;
@@ -309,6 +403,10 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
     const bool split = channelCount == 2
         && twoChannelMode_.load(std::memory_order_relaxed) == TwoChannelMode::splitCue;
 
+    if (const bool on = limiterOn_.load(std::memory_order_relaxed); on != limiting_) {
+        limiting_ = on;
+        limiter_->reset();
+    }
     const auto write = [&](int channel, int frame, float value) noexcept {
         if (channel < channelCount && outputs[channel] != nullptr) outputs[channel][frame] = value;
     };
@@ -352,8 +450,10 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
         };
         const float phonesLeft = phones(cue.left, master.left);
         const float phonesRight = phones(cue.right, master.right);
-        const float masterLeft = limit(master.left * masterGainNow_);
-        const float masterRight = limit(master.right * masterGainNow_);
+        StereoSample loud{master.left * masterGainNow_, master.right * masterGainNow_};
+        if (limiting_) loud = limiter_->process(loud);
+        const float masterLeft = limit(loud.left);
+        const float masterRight = limit(loud.right);
 
         if (recording != nullptr) {
             recording[0][i] = masterLeft;
@@ -378,6 +478,10 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
         retireUnused(c);
         c.track.store(c.deck.track(), std::memory_order_relaxed);
         c.playing.store(c.deck.playing(), std::memory_order_relaxed);
+        c.reverse.store(c.deck.reverse(), std::memory_order_relaxed);
+        c.slip.store(c.deck.slip(), std::memory_order_relaxed);
+        c.scratching.store(c.deck.scratching(), std::memory_order_relaxed);
+        c.slipPosition.store(c.deck.slipPosition(), std::memory_order_relaxed);
         c.position.store(c.deck.position(), std::memory_order_relaxed);
         c.cuePoint.store(c.deck.cuePoint(), std::memory_order_relaxed);
         c.looping.store(c.deck.looping(), std::memory_order_relaxed);

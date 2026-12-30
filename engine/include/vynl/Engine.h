@@ -22,6 +22,8 @@ struct DeckState {
     double loopStart = 0.0;
     double loopEnd = 0.0;
     float peak = 0.0f;     // pico tras el fader desde la última lectura
+    bool reverse = false, slip = false, scratching = false;
+    double slipPosition = -1.0; // por dónde sigue la canción mientras el slip la espera
 };
 
 enum class EqBand { low, mid, high };
@@ -64,6 +66,26 @@ public:
     // Mueve el deck lo mínimo para que sus golpes caigan con los del otro. Sin rejilla no hace nada.
     bool alignBeats(int deck, int reference);
 
+    // Con quantize y el deck sonando, el salto conserva la posición dentro del golpe.
+    // Con el slip puesto, dura hasta release().
+    bool jumpTo(int deck, double frame, bool quantize);
+    bool release(int deck);
+    bool jumpBeats(int deck, double beats);
+    // Bucle de esos golpes desde el actual (quantize) o desde aquí. roll: con slip, hasta clearLoop().
+    bool loopBeats(int deck, double beats, bool quantize, bool roll = false);
+    bool loopIn(int deck, bool quantize);
+    bool loopOut(int deck, bool quantize);
+    bool scaleLoop(int deck, double factor);
+    bool moveLoop(int deck, double beats);
+
+    bool setSlip(int deck, bool on);
+    bool setReverse(int deck, bool on);
+    bool censor(int deck, bool on); // mientras se mantiene
+    // Mano en el plato: touch si el jog tiene sensor o es la pantalla; si no, basta con scratch.
+    bool touch(int deck, bool on);
+    bool scratch(int deck, double frames);
+    bool setPlatter(int deck, double startSeconds, double brakeSeconds); // 0 = al instante
+
     // Libera los tracks que el audio ya no usa. Llamar periódicamente.
     void collect();
     int tracksAlive() const noexcept { return static_cast<int>(owned_.size()); }
@@ -89,6 +111,7 @@ public:
     void setFxAssign(int unit, int deck, bool on);
 
     void setMasterGain(float level);       // 0 a 1
+    void setLimiter(bool on) noexcept { limiterOn_.store(on, std::memory_order_relaxed); } // añade 1,3 ms
     void setCueGain(float level);          // 0 a 1
     void setCueMix(float mix);             // 0 = solo cue, 1 = solo máster
     void setTwoChannelMode(TwoChannelMode mode) noexcept;
@@ -106,7 +129,8 @@ public:
 
 private:
     enum class CommandType { load, play, pause, togglePlay, cuePress, cueRelease, seek, setLoop, clearLoop,
-                             setGrid, alignBeats };
+                             setGrid, alignBeats, jumpTo, release, jumpBeats, loopBeats, loopIn, loopOut,
+                             scaleLoop, moveLoop, setSlip, setReverse, censor, touch, scratch, setPlatter };
     struct Command {
         CommandType type = CommandType::play;
         int deck = 0;
@@ -146,6 +170,10 @@ private:
     std::atomic<float> cueMix_{0.0f};
     std::atomic<float> crossfader_{0.5f};
     std::atomic<TwoChannelMode> twoChannelMode_{TwoChannelMode::masterStereo};
+
+    std::atomic<bool> limiterOn_{false};
+    bool limiting_ = false;
+    std::unique_ptr<class Limiter> limiter_;
 
     double outputRate_ = 48000.0;
     float smoothing_ = 1.0f;

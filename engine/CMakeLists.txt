@@ -18,7 +18,7 @@ if(VYNL_BUILD_TESTS)
     GIT_REPOSITORY https://github.com/catchorg/Catch2.git
     GIT_TAG v3.16.1 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(Catch2)
-  add_executable(vynl_tests tests/EngineTests.cpp tests/FxTests.cpp)
+  add_executable(vynl_tests tests/EngineTests.cpp tests/FxTests.cpp tests/PerformanceTests.cpp)
   target_link_libraries(vynl_tests PRIVATE vynl_engine Catch2::Catch2WithMain)
   add_test(NAME engine COMMAND vynl_tests)
 endif()
