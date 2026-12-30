@@ -47,6 +47,8 @@ private:
     bool lit(const Binding& binding) const;
     void updateLights();
     void updateHistory();
+    void prepareStems(std::vector<juce::File> songs);
+    void prepareNext();
     void showSettings(bool on);
     void updateRouting();
     void chooseOutputs();
@@ -86,6 +88,9 @@ private:
     bool deviceFailed_ = false;
     juce::ComboBox profile_;
     SourcesComponent sources_;
+    std::vector<juce::File> toPrepare_;
+    size_t prepared_ = 0;
+    std::shared_ptr<StemService::Request> preparing_;
     juce::String deviceError_;
     juce::String deviceId_; // tipo y nombre del último dispositivo abierto
     std::atomic<bool> audioRunning_{false};

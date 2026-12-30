@@ -1,5 +1,6 @@
 #pragma once
 #include "vynl/Track.h"
+#include <array>
 #include <vector>
 
 namespace vynl {
@@ -22,5 +23,11 @@ struct Waveform {
 };
 
 Waveform analyseWaveform(const Track& track, int framesPerPoint);
+
+// Batería, bajo y voz, en el orden de Stems::data.
+using StemWaves = std::array<Waveform, 3>;
+StemWaves analyseStems(const Stems& stems, double sampleRate, int framesPerPoint);
+// Un punto de la onda con cada stem a su nivel. La melodía se deduce de lo que falta.
+WavePoint mixStems(const WavePoint& full, const StemWaves& stems, std::size_t index, const StemLevels& levels) noexcept;
 
 } // namespace vynl

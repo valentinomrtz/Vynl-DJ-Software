@@ -25,6 +25,13 @@ public:
     static bool isTrackDrag(const juce::var& description) { return description.toString().startsWith("vynl:"); }
     static juce::File draggedFile(const juce::var& description) { return juce::File(description.toString().substring(5)); }
 
+    // Preparar los stems de lo que se ve en la lista. La lista vacía cancela.
+    std::function<void(std::vector<juce::File>)> onPrepareStems;
+    std::function<bool(const juce::File&)> hasStems;
+    void setPreparing(int done, int total); // total 0: nada en marcha
+    void stemsChanged() { stemsKnown_.clear(); trackBox_.repaint(); }
+    void say(const juce::String& text, bool isError) { status(text, isError); }
+
     LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
     void focusSearch();
     // Para las controladoras.
@@ -107,7 +114,10 @@ private:
 
     List folderModel_, trackModel_;
     Keys searchKeys_; // antes que el cuadro que lo usa
-    Cell fields_[3], clear_, compatible_{"Compatibles"};
+    Cell fields_[3], clear_, compatible_{"Compatibles"}, prepare_{"Preparar stems"};
+    bool preparing_ = false;
+    std::map<juce::String, bool> stemsKnown_; // preguntar al disco una vez por canción
+    bool stemsReadyFor(const juce::File& file);
     std::array<juce::File, 2> loaded_;
     juce::Rectangle<int> header_, lens_;
     juce::ListBox folderBox_;

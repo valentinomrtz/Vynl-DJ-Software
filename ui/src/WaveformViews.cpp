@@ -13,6 +13,7 @@ WaveformView::WaveformView(Mode mode, int deck) : mode_(mode), deck_(static_cast
 
 void WaveformView::setTrack(std::shared_ptr<const LoadedTrack> track) {
     track_ = std::move(track);
+    stems_ = nullptr;
     tiles_.clear();
     state_ = {};
     repaint();
@@ -45,6 +46,20 @@ double WaveformView::frameAtLeft() const {
     return mode_ == Mode::detail ? state_.position - 0.5 * getWidth() * framesPerPixel() : 0.0;
 }
 
+void WaveformView::setStems(std::shared_ptr<const vynl::StemWaves> stems) {
+    stems_ = std::move(stems);
+    tiles_.clear();
+    repaint();
+}
+
+void WaveformView::setStemLevels(const vynl::StemLevels& levels) {
+    if (levels == stemLevels_) return;
+    stemLevels_ = levels;
+    if (stems_ == nullptr) return;
+    tiles_.clear();
+    repaint();
+}
+
 void WaveformView::setBandLevels(const std::array<float, 3>& levels) {
     if (levels == levels_) return;
     levels_ = levels;
@@ -67,6 +82,7 @@ WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
     std::array<juce::RectangleList<float>, 3> bars, edges;
     std::array<juce::Colour, kTileWidth> mixed; // solo para el espectro
     const bool spectrum = theme::waveStyle == theme::WaveStyle::spectrum;
+    const bool parts = detail && stems_ != nullptr && stemLevels_ != vynl::StemLevels{1.0f, 1.0f, 1.0f, 1.0f};
     const float edge = detail ? 1.5f * tileScale_ : 0.0f;
     for (int x = 0; x < kTileWidth; ++x) {
         const auto column = static_cast<double>(index * kTileWidth + x);
@@ -75,7 +91,8 @@ WaveformView::Tile WaveformView::drawTile(std::int64_t index) const {
         if (start < 0 || start >= size) continue;
         std::array<float, 3> peak{};
         for (auto i = start; i < end; ++i) {
-            const auto& point = wave.points[static_cast<size_t>(i)];
+            const auto n = static_cast<size_t>(i);
+            const auto point = parts ? vynl::mixStems(wave.points[n], *stems_, n, stemLevels_) : wave.points[n];
             peak = {std::max(peak[0], point.low), std::max(peak[1], point.mid), std::max(peak[2], point.high)};
         }
         if (spectrum) {

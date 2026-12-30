@@ -7,7 +7,10 @@ Batería, bajo, melodía y voz de cada canción, con nivel propio en los dos dec
 - **Separar stems** en el deck prepara la canción puesta. Se puede seguir pinchando mientras tanto.
 - El resultado se guarda: la próxima vez los stems aparecen solos al cargarla.
 - Tocar un stem lo quita o lo pone; arrastrar de lado regula su nivel. Al cargar otra canción vuelven al máximo.
-- La forma de onda sigue mostrando la mezcla completa: no refleja los stems quitados.
+- La onda ampliada muestra solo los stems que suenan. La vista general sigue mostrando la mezcla completa.
+- **Preparar stems**, en la biblioteca, separa las canciones de la lista que se está viendo (una carpeta o
+  una búsqueda, hasta 100), de una en una. El mismo botón lo para; lo ya hecho se conserva.
+- Una **S** junto al BPM señala las canciones que ya los tienen.
 
 ## Cómo funciona
 
@@ -24,11 +27,18 @@ Batería, bajo, melodía y voz de cada canción, con nivel propio en los dos dec
 ## Memoria
 
 Cargar el modelo original necesita 4,8 GB por la optimización inicial. Se hace una sola vez al compilar
-(`--preparar`) y se guarda el resultado: después el máximo medido del modelo es 2,3 GB, más la canción. Antes de empezar se exigen 3,5 GB
+(`--preparar`) y se guarda el resultado: después, separando una canción entera de 1:56, el máximo medido es de 2,5 GB. Antes de empezar se exigen 3,5 GB
 libres: con 16 GB y otros programas abiertos, la prueba completa llegó a dejar el equipo sin memoria.
 
-**Pendiente:** esa prueba no ha terminado, así que falta comprobar una canción entera, el tiempo real y
-cómo suena.
+## Medido
+
+Con una canción de 1:56, en el PC de desarrollo (8 hilos) y con VYNL abierto:
+
+- Tarda entre 105 y 130 s: más o menos lo que dura la canción.
+- Quedaron libres 4 GB como mínimo, partiendo de 5.
+- Los stems ocupan 27 MB.
+
+**Pendiente:** juzgar de oído la calidad de la separación, y medirlo en el equipo reducido.
 
 ## Instalar
 

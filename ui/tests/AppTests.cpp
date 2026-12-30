@@ -546,6 +546,48 @@ void testStems(const juce::File& folder, const juce::StringArray& arguments, con
         find<StemCell>(app, "BAJO A")->setValue(0.4, juce::sendNotificationSync);
         frames(3);
         snap(app, "stems.png");
+        if (!again) continue;
+        auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+        deck->skip(40.0);
+        for (const char* stem : {"BATERÍA A", "BAJO A"}) find<StemCell>(app, utf8(stem))->setValue(1.0, juce::sendNotificationSync);
+        frames(4);
+        snap(app, "stems-onda-antes.png");
+        find<StemCell>(app, utf8("BATERÍA A"))->setValue(0.0, juce::sendNotificationSync);
+        frames(4);
+        snap(app, "stems-onda-sin-bateria.png");
+        // Preparar varias: la que ya está no se repite, y se puede parar a medias.
+        auto* search = find<juce::TextEditor>(app, "Buscar");
+        auto* prepare = [&] {
+            std::function<Cell*(juce::Component&)> look2 = [&](juce::Component& c) -> Cell* {
+                for (auto* child : c.getChildren()) {
+                    if (auto* cell = dynamic_cast<Cell*>(child); cell != nullptr && cell->getButtonText() == "Preparar stems") return cell;
+                    if (auto* inside = look2(*child)) return inside;
+                }
+                return nullptr;
+            };
+            return look2(app);
+        }();
+        check(prepare != nullptr && prepare->isVisible(), "stems: botón de preparar");
+        prepare->onClick();
+        check(prepare->getButtonText() == "Preparar stems", "stems: con toda la biblioteca avisa y no empieza");
+        search->setText(deck->track()->title + " " + deck->track()->artist);
+        frames(10);
+        snap(app, "stems-lista.png");
+        prepare->onClick();
+        check(prepare->getButtonText() == "Preparar stems", "stems: la ya separada no se repite");
+        search->setText("Diafonie");
+        frames(10);
+        prepare->onClick();
+        check(prepare->getButtonText() == "Parar 1/1", "stems: prepara lo que se ve en la lista");
+        frames(400);
+        snap(app, "stems-preparando.png");
+        app.setSize(1000, 600);
+        frames(4);
+        snap(app, "stems-1000.png");
+        app.setSize(1280, 800);
+        prepare->onClick();
+        frames(50);
+        check(prepare->getButtonText() == "Preparar stems" && folder.getChildFile("stems").getNumberOfChildFiles(juce::File::findFiles) == 1, "stems: parar no deja restos");
     }
     // Qué lleva cada stem: nivel total y parte por debajo de 200 Hz.
     TrackLoader loader;
@@ -554,7 +596,7 @@ void testStems(const juce::File& folder, const juce::StringArray& arguments, con
     auto request = std::make_shared<StemService::Request>();
     std::unique_ptr<vynl::Stems> stems;
     bool done = false;
-    request->onDone = [&](std::unique_ptr<vynl::Stems> s, const juce::String&) { stems = std::move(s); done = true; };
+    request->onDone = [&](StemService::Result r, const juce::String&) { stems = std::move(r.stems); done = true; };
     service.request(song, loaded.audio->frames(), request);
     for (int i = 0; i < 1000 && !done; ++i) run(20);
     check(stems != nullptr, "stems: se leen");

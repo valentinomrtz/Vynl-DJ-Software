@@ -95,7 +95,12 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     const char* names[] = {"BATERÍA", "BAJO", "MELODÍA", "VOZ"};
     for (size_t s = 0; s < stemCells_.size(); ++s) {
         stemCells_[s] = std::make_unique<StemCell>(utf8(names[s]), utf8(names[s]) + letter, [index = static_cast<size_t>(deck_) % 2] { return theme::decks[index].main; });
-        stemCells_[s]->onValueChange = [this, s] { engine_.setStemLevel(deck_, static_cast<vynl::Stem>(s), static_cast<float>(stemCells_[s]->getValue())); };
+        stemCells_[s]->onValueChange = [this, s] { 
+            engine_.setStemLevel(deck_, static_cast<vynl::Stem>(s), static_cast<float>(stemCells_[s]->getValue()));
+            vynl::StemLevels levels{};
+            for (size_t k = 0; k < levels.size(); ++k) levels[k] = stemCells_[k] != nullptr ? static_cast<float>(stemCells_[k]->getValue()) : 1.0f;
+            detail_.setStemLevels(levels);
+        };
         addChildComponent(*stemCells_[s]);
     }
     stemButton_.setTitle("Stems" + letter);
@@ -281,6 +286,10 @@ void DeckComponent::stemButton() {
     showStems("Separar stems");
 }
 
+void DeckComponent::stemsPrepared(const juce::File& song) {
+    if (track_ != nullptr && meta_.file == song && !stemsReady_ && stemRequest_ == nullptr) requestStems();
+}
+
 void DeckComponent::requestStems() {
     stemRequest_ = std::make_shared<StemService::Request>();
     stemsStarted_ = 0;
@@ -294,10 +303,14 @@ void DeckComponent::requestStems() {
         if (done > 0) text << ", faltan " << juce::jmax(1, juce::roundToInt((now - stemsStarted_) / 60000.0 / done * (total - done))) << " min";
         showStems(text + utf8(". Toca para cancelar"));
     };
-    stemRequest_->onDone = [this, current, id = state_.track](std::unique_ptr<vynl::Stems> stems, const juce::String& error) {
+    stemRequest_->onDone = [this, current, id = state_.track](StemService::Result result, const juce::String& error) {
         if (!current()) return;
         stemRequest_.reset();
-        stemsReady_ = stems != nullptr && engine_.attachStems(id, std::move(stems));
+        stemsReady_ = result.stems != nullptr && engine_.attachStems(id, std::move(result.stems));
+        if (stemsReady_) {
+            detail_.setStems(result.waves);
+            if (onStems) onStems();
+        }
         showStems("Separar stems");
         if (error.isNotEmpty()) showStatus(error, true);
     };

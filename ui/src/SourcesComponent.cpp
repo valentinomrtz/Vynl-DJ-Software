@@ -78,6 +78,18 @@ SourcesComponent::SourcesComponent(const juce::File& collection, const juce::Fil
         return true;
     };
     search_.addKeyListener(&searchKeys_);
+    prepare_.setFillWhenOn([] { return theme::play; });
+    prepare_.onClick = [this] {
+        if (preparing_) return onPrepareStems({});
+        std::vector<juce::File> songs;
+        for (int row = 0; row < static_cast<int>(rows_.size()); ++row)
+            if (const auto* track = localTrack(row); track != nullptr && !stemsReadyFor(track->file)) songs.push_back(track->file);
+        if (songs.empty()) return status(utf8("Los stems de esta lista ya están listos"));
+        // Cada una tarda casi lo que dura y ocupa unos 30 MB.
+        if (songs.size() > 100) return status(utf8("Son demasiadas: elige una carpeta o busca hasta quedarte con 100 o menos"), true);
+        onPrepareStems(std::move(songs));
+    };
+    addChildComponent(prepare_);
     compatible_.setClickingTogglesState(true);
     compatible_.onClick = [this] { filterLocal(); };
     addChildComponent(clear_);
@@ -383,6 +395,19 @@ void SourcesComponent::setHistory(const History& history) {
     trackBox_.repaint();
 }
 
+void SourcesComponent::setPreparing(int done, int total) {
+    preparing_ = total > 0;
+    prepare_.setToggleState(preparing_, juce::dontSendNotification);
+    prepare_.setButtonText(preparing_ ? "Parar " + juce::String(done + 1) + "/" + juce::String(total) : juce::String("Preparar stems"));
+}
+
+bool SourcesComponent::stemsReadyFor(const juce::File& file) {
+    if (!hasStems) return false;
+    const auto [it, added] = stemsKnown_.try_emplace(file.getFullPathName(), false);
+    if (added) it->second = hasStems(file);
+    return it->second;
+}
+
 void SourcesComponent::setBpm(const juce::File& file, double bpm) {
     bpms_[file.getFullPathName()] = bpm;
     trackBox_.repaint();
@@ -450,7 +475,15 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
     // Lo que ya ha sonado hoy queda apagado, para no repetir.
     const bool played = track != nullptr && row.when.isEmpty() && history_ != nullptr && history_->playedNow(track->file);
     text(row.title, left, c.artist, !played && track != nullptr ? theme::text : theme::dimText, theme::strong(14.0f));
-    text(row.artist, c.artist, c.bpm, theme::dimText, theme::body(14.0f));
+    text(row.artist, c.artist, c.bpm - 24, theme::dimText, theme::body(14.0f));
+    if (track != nullptr && stemsReadyFor(track->file)) {
+        const juce::Rectangle<int> badge(c.bpm - 28, (h - 15) / 2, 15, 15);
+        g.setColour(theme::high);
+        g.fillRect(badge);
+        g.setColour(theme::text);
+        g.setFont(theme::label(10.5f));
+        g.drawText("S", badge, juce::Justification::centred);
+    }
     if (track != nullptr) {
         const double bpm = bpmOf(*track);
         text(bpm > 0.0 ? juce::String(bpm, 1) : juce::String(), c.bpm, c.key, theme::text, theme::body(14.0f));
@@ -513,6 +546,11 @@ void SourcesComponent::resized() {
     auto top = area.removeFromTop(42);
     compatible_.setBounds(top.removeFromRight(110));
     top.removeFromRight(1);
+    prepare_.setVisible(onPrepareStems != nullptr);
+    if (prepare_.isVisible()) {
+        prepare_.setBounds(top.removeFromRight(110));
+        top.removeFromRight(1);
+    }
     lens_ = top.removeFromLeft(34);
     search_.setBounds(top.removeFromLeft(juce::jlimit(150, 420, top.getWidth() - 3 * 65 - 230)).reduced(0, 4));
     clear_.setBounds(top.removeFromLeft(38).reduced(1, 4));

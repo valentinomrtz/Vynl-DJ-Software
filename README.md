@@ -11,7 +11,7 @@ funcionar también en hardware reducido o Android.
 golpes, loop roll, slip, scratch, marcha atrás y hot cues; mezclador con EQ de tres bandas, filtro y
 volumen igualado; efectos, grabación, historial y salida de auriculares. BPM, rejilla, tono y hot cues
 salen de Traktor, y la rejilla se puede corregir. Funciona con la Hercules DJ Control MP3 e2.
-Faltan la Traktor S2 MK3 y terminar de probar los stems.
+Separa stems (batería, bajo, melodía y voz) sin conexión. Falta la Traktor S2 MK3.
 
 - [Brief del proyecto](brief-claude-code-app-dj.md)
 - [Requisitos confirmados](docs/decisiones/0001-requisitos-confirmados.md)

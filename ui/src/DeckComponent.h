@@ -68,6 +68,7 @@ public:
     void toggleKeyLock();
     bool keyLocked() const { return keyLock_.getToggleState(); }
     void toggleStem(size_t index);
+    void stemsPrepared(const juce::File& song); // si es la puesta, los carga
 
     const vynl::DeckState& state() const { return state_; }
     const LocalTrack* track() const { return track_ != nullptr ? &meta_ : nullptr; }
@@ -81,6 +82,7 @@ public:
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void()> onTrackChanged;
     std::function<void(const juce::File&, double bpm)> onGridChanged;
+    std::function<void()> onStems; // recién separados
     std::function<void(double)> onZoom;
     std::function<void(bool)> onKeyLock, onQuantize;
     void setKeyLock(bool on);

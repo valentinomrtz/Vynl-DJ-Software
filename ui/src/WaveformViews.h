@@ -31,6 +31,8 @@ public:
     void setTrack(std::shared_ptr<const LoadedTrack> track);
     void setMarks(const WaveMarks& marks);
     void setState(const vynl::DeckState& state);
+    void setStems(std::shared_ptr<const vynl::StemWaves> stems); // nullptr: sin separar
+    void setStemLevels(const vynl::StemLevels& levels);
     void setBandLevels(const std::array<float, 3>& levels); // graves, medios y agudos
 
     void paint(juce::Graphics& g) override;
@@ -54,6 +56,8 @@ private:
     const Mode mode_;
     const size_t deck_;
     std::shared_ptr<const LoadedTrack> track_;
+    std::shared_ptr<const vynl::StemWaves> stems_;
+    vynl::StemLevels stemLevels_{1.0f, 1.0f, 1.0f, 1.0f};
     WaveMarks marks_;
     vynl::DeckState state_;
     double zoom_ = kUsualZoom; // frames por píxel en modo detalle

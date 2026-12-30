@@ -1,6 +1,7 @@
 #include "vynl/Engine.h"
 #include "vynl/Grid.h"
 #include "vynl/Loudness.h"
+#include "vynl/Waveform.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
@@ -55,6 +56,38 @@ TEST_CASE("Ganancia automatica: iguala sin saturar") {
     float* out[] = {l.data(), r.data()};
     e.process(out, 2, 9600);
     CHECK(std::abs(l.back()) > 0.3f);
+}
+
+TEST_CASE("La onda refleja los stems quitados") {
+    // Bajo de 60 Hz en su stem y voz de 1 kHz en el suyo; de melodía, un pitido de 9 kHz.
+    constexpr int frames = 48000;
+    Track t;
+    t.sampleRate = 48000.0;
+    Stems stems;
+    for (auto& s : stems.data) s.assign(2 * frames, 0);
+    const auto wave = [](double hz, int i) { return static_cast<float>(0.3 * std::sin(2.0 * std::numbers::pi * hz * i / 48000.0)); };
+    for (int i = 0; i < frames; ++i) {
+        t.left.push_back(wave(60, i) + wave(1000, i) + wave(9000, i));
+        for (const std::size_t side : {0u, 1u}) {
+            stems.data[1][2 * static_cast<std::size_t>(i) + side] = static_cast<std::int16_t>(wave(60, i) / Stems::kScale);
+            stems.data[2][2 * static_cast<std::size_t>(i) + side] = static_cast<std::int16_t>(wave(1000, i) / Stems::kScale);
+        }
+    }
+    t.right = t.left;
+    const auto full = analyseWaveform(t, 1024);
+    const auto parts = analyseStems(stems, t.sampleRate, 1024);
+    REQUIRE(parts[1].points.size() == full.points.size());
+    const auto at = [&](StemLevels levels) { return mixStems(full.points[20], parts, 20, levels); };
+    const auto all = at({1, 1, 1, 1}), noBass = at({1, 0, 1, 1}), noVoice = at({1, 1, 1, 0}), noMelody = at({1, 1, 0, 1});
+    CHECK_THAT(all.low, WithinAbs(full.points[20].low, 0.02));
+    CHECK_THAT(all.mid, WithinAbs(full.points[20].mid, 0.02));
+    CHECK(noBass.low < 0.1f);
+    CHECK(noBass.mid > 0.25f);
+    CHECK(noVoice.mid < 0.1f);
+    CHECK(noVoice.low > 0.25f);
+    CHECK(noMelody.high < 0.1f);
+    CHECK(noMelody.low > 0.25f);
+    CHECK_THAT(at({1, 0.5f, 1, 1}).low, WithinAbs(0.5 * full.points[20].low, 0.04));
 }
 
 TEST_CASE("Rejilla: afina lo marcado a mano con los golpes de la cancion") {

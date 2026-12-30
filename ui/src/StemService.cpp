@@ -1,5 +1,6 @@
 #include "StemService.h"
 #include <thread>
+#include "TrackLoader.h"
 
 namespace {
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
@@ -23,16 +24,16 @@ void StemService::request(const juce::File& song, std::int64_t frames, std::shar
     const bool ready = destination.existsAsFile();
     (ready ? readPool_ : workPool_).addJob([this, song, frames, request, destination] {
         juce::String error;
-        auto result = std::make_shared<std::unique_ptr<vynl::Stems>>();
+        auto result = std::make_shared<Result>();
         if (!request->cancelled && !closing_) {
             if (!destination.existsAsFile()) error = separate(song, destination, request);
-            if (error.isEmpty() && !request->cancelled && !closing_) {
+            if (error.isEmpty() && frames != kOnlyPrepare && !request->cancelled && !closing_) {
                 try {
                     *result = read(destination, frames);
                 } catch (const std::bad_alloc&) {
                     error = "No hay memoria suficiente para los stems";
                 }
-                if (*result == nullptr && error.isEmpty()) {
+                if (result->stems == nullptr && error.isEmpty()) {
                     destination.deleteFile(); // copia propia y dañada: se rehace al pedirla
                     error = utf8("Los stems guardados no servían. Vuelve a separarlos");
                 }
@@ -40,7 +41,7 @@ void StemService::request(const juce::File& song, std::int64_t frames, std::shar
         }
         if (closing_) return;
         juce::MessageManager::callAsync([request, result, error] {
-            request->onDone(request->cancelled ? nullptr : std::move(*result), request->cancelled ? juce::String() : error);
+            request->onDone(request->cancelled ? Result{} : std::move(*result), request->cancelled ? juce::String() : error);
         });
     });
 }
@@ -93,17 +94,17 @@ juce::String StemService::separate(const juce::File& song, const juce::File& des
     return done ? juce::String() : utf8("El separador se ha cerrado antes de acabar");
 }
 
-std::unique_ptr<vynl::Stems> StemService::read(const juce::File& file, std::int64_t frames) {
+StemService::Result StemService::read(const juce::File& file, std::int64_t frames) {
     juce::FlacAudioFormat flac;
     const std::unique_ptr<juce::AudioFormatReader> reader(flac.createReaderFor(file.createInputStream().release(), true));
-    if (reader == nullptr || reader->numChannels != 6 || reader->lengthInSamples != frames) return nullptr;
+    if (reader == nullptr || reader->numChannels != 6 || reader->lengthInSamples != frames) return {};
     auto stems = std::make_unique<vynl::Stems>();
     for (auto& s : stems->data) s.resize(static_cast<size_t>(2 * frames));
     constexpr int size = 8192;
     juce::AudioBuffer<float> block(6, size);
     for (std::int64_t start = 0; start < frames; start += size) {
         const int count = static_cast<int>(std::min<std::int64_t>(size, frames - start));
-        if (!reader->read(block.getArrayOfWritePointers(), 6, start, count)) return nullptr;
+        if (!reader->read(block.getArrayOfWritePointers(), 6, start, count)) return {};
         for (int ch = 0; ch < 6; ++ch) {
             auto& target = stems->data[static_cast<size_t>(ch / 2)];
             const float* in = block.getReadPointer(ch);
@@ -111,5 +112,6 @@ std::unique_ptr<vynl::Stems> StemService::read(const juce::File& file, std::int6
                 target[static_cast<size_t>(2 * (start + i) + ch % 2)] = static_cast<std::int16_t>(juce::roundToInt(juce::jlimit(-1.0f, 1.0f, in[i]) * 32767.0f));
         }
     }
-    return stems;
+    auto waves = std::make_shared<const vynl::StemWaves>(vynl::analyseStems(*stems, reader->sampleRate, kDetailFramesPerPoint));
+    return {std::move(stems), std::move(waves)};
 }

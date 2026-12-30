@@ -48,6 +48,7 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
         auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, grids_, stems_, i));
         deck->onFileDropped = [this, i](const juce::File& file) { loadFile(i, file); };
         deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
+        deck->onStems = [this] { sources_.stemsChanged(); };
         deck->onGridChanged = [this](const juce::File& file, double bpm) { sources_.setBpm(file, bpm); };
         const auto key = "keyLock" + juce::String(i);
         deck->setKeyLock(settings_.getBoolValue(key));
@@ -69,6 +70,8 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     decks_[1]->setOther(*decks_[0]);
     for (const auto& [path, grid] : grids_.all()) sources_.setBpm(juce::File(path), grid.bpm);
     sources_.setHistory(history_);
+    if (stems_.available()) sources_.onPrepareStems = [this](std::vector<juce::File> songs) { prepareStems(std::move(songs)); };
+    sources_.hasStems = [this](const juce::File& song) { return stems_.cached(song); };
     sources_.onLoad = [this](int deck, const LocalTrack& track) { decks_[deck]->load(track); };
     sources_.reference = [this]() -> SourcesComponent::Reference {
         // El que suena; si no suena ninguno, el que tenga algo cargado.
@@ -364,7 +367,52 @@ void MainComponent::updateHistory() {
     }
 }
 
+void MainComponent::prepareStems(std::vector<juce::File> songs) {
+    if (preparing_ != nullptr) preparing_->cancelled = true;
+    preparing_.reset();
+    toPrepare_ = std::move(songs);
+    prepared_ = 0;
+    if (toPrepare_.empty()) {
+        sources_.setPreparing(0, 0);
+        return sources_.say("Stems: parado. Lo que estaba hecho se guarda", false);
+    }
+    prepareNext();
+}
+
+// De una en una: si un deck pide los suyos, solo espera a que acabe la que está en marcha.
+void MainComponent::prepareNext() {
+    const int total = static_cast<int>(toPrepare_.size());
+    if (prepared_ == toPrepare_.size()) {
+        preparing_.reset();
+        sources_.setPreparing(0, 0);
+        return sources_.say(total == 1 ? utf8("Stems listos") : utf8("Stems listos en ") + juce::String(total) + " canciones", false);
+    }
+    const auto song = toPrepare_[prepared_];
+    sources_.setPreparing(static_cast<int>(prepared_), total);
+    sources_.say("Stems de " + song.getFileNameWithoutExtension(), false);
+    preparing_ = std::make_shared<StemService::Request>();
+    const std::weak_ptr<StemService::Request> mine = preparing_;
+    const auto current = [safe = SafePointer(this), mine] { return safe != nullptr && safe->preparing_ != nullptr && safe->preparing_ == mine.lock(); };
+    preparing_->onProgress = [this, current, song](int done, int pieces) {
+        if (current()) sources_.say("Stems de " + song.getFileNameWithoutExtension() + ", " + juce::String(100 * done / std::max(1, pieces)) + " %", false);
+    };
+    preparing_->onDone = [this, current, song](StemService::Result, const juce::String& error) {
+        if (!current()) return;
+        if (error.isNotEmpty()) { // suele ser memoria o disco: con las demás pasaría lo mismo
+            preparing_.reset();
+            sources_.setPreparing(0, 0);
+            return sources_.say("Stems de " + song.getFileNameWithoutExtension() + ": " + error, true);
+        }
+        sources_.stemsChanged();
+        for (auto* deck : decks_) deck->stemsPrepared(song);
+        ++prepared_;
+        prepareNext();
+    };
+    stems_.request(song, StemService::kOnlyPrepare, preparing_);
+}
+
 MainComponent::~MainComponent() {
+    if (preparing_ != nullptr) preparing_->cancelled = true;
     gpu_.detach();
     panel_.close();
     devices_.removeAudioCallback(this);
