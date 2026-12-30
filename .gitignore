@@ -1,0 +1,28 @@
+# Compilación
+build/
+out/
+target/
+.gradle/
+*.user
+.vs/
+.cache/
+
+# Credenciales: nunca al repositorio
+.env
+.env.*
+!.env.example
+*.pem
+*.keystore
+
+# Audio, grabaciones y bases de datos locales
+*.mp3
+*.flac
+*.wav
+*.aiff
+*.m4a
+*.sqlite
+*.db
+
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
