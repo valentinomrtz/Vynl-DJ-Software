@@ -2,6 +2,7 @@
 #include <set>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Controls.h"
+#include "History.h"
 #include "services/RemoteSource.h"
 #include "services/TraktorCollection.h"
 #include "vynl/Folders.h"
@@ -36,6 +37,8 @@ public:
     void folderIn();              // abre la carpeta; si ya lo está o no tiene más dentro, pasa a las canciones
     void setMusic(const juce::File& music);
     void loadSelected(int deck) { loadRow(trackBox_.getSelectedRow(), deck); }
+    void setHistory(const History& history); // se puede llamar cada vez que cambie
+    void setBpm(const juce::File& file, double bpm); // corregido en VYNL
     void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
     void resized() override;
@@ -48,9 +51,11 @@ private:
         std::unique_ptr<vynl::SearchIndex> index;
         std::unique_ptr<vynl::LocalMatcher> matcher;
         std::vector<vynl::Folder> folders;
+        std::map<juce::String, int> byPath;
     };
     struct Row {
         RemoteTrack track;
+        juce::String when; // en el historial
         vynl::Match match; // match.index apunta a la biblioteca local
     };
     struct List : juce::ListBoxModel {
@@ -86,6 +91,11 @@ private:
     void openFolder(int row);
     void chooseFolder(int folder);
     void navigate(bool folders);
+    double bpmOf(const LocalTrack& track) const;
+    // El historial va en la misma columna que las carpetas, con números negativos.
+    static constexpr int kAll = -1, kHistory = -2, kSession = -10; // kSession - n: la sesión n
+    int sessionOf(int folder) const { return folder <= kSession ? kSession - folder : folder == kHistory ? 0 : -1; }
+    int parentOf(int folder) const { return folder <= kSession ? kHistory : folder < 0 ? kAll : library_->folders[static_cast<size_t>(folder)].parent; }
     bool marked(bool folders) const { return navigating_ && inFolders_ == folders; }
     void drawFolder(int row, juce::Graphics& g, int width, int height, bool selected);
     bool expandable(int folder) const;
@@ -128,6 +138,9 @@ private:
     juce::Rectangle<int> header_, lens_;
     juce::ListBox playlistBox_; // carpetas o listas, según la fuente
     TrackList trackBox_;
+    const History* history_ = nullptr;
+    size_t sessionCount_ = 0;
+    std::map<juce::String, double> bpms_;
     std::vector<int> visibleFolders_; // -1 = todas
     std::set<int> openFolders_;
     int folder_ = -1; // la elegida

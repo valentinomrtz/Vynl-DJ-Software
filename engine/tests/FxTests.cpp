@@ -193,6 +193,37 @@ TEST_CASE("Con el tono bloqueado cambia la velocidad y no el tono") {
     }
 }
 
+TEST_CASE("Cambiar el tono no cambia el tempo") {
+    for (const int semitones : {-6, -3, -1, 1, 2, 4, 6})
+        for (const bool lock : {false, true}) {
+            CAPTURE(semitones, lock);
+            const double tempo = 1.03;
+            Engine e(1);
+            e.load(0, tone(440.0, 480000));
+            e.setTempo(0, tempo);
+            e.setKeyLock(0, lock);
+            e.setKeyShift(0, semitones);
+            render(e, 9600);
+            e.play(0);
+            const auto out = render(e, 192000);
+            const double wanted = 440.0 * std::exp2(semitones / 12.0) * (lock ? 1.0 : tempo);
+            CHECK_THAT(frequency(out[0], 4800), WithinAbs(wanted, 0.004 * wanted)); // menos de 7 centésimas de semitono
+            CHECK_THAT(e.readDeck(0).position, WithinAbs(192000.0 * tempo, 2.0));
+            float step = 0.0f, low = 1.0f;
+            for (std::size_t i = 4801; i < out[0].size(); ++i) step = std::max(step, std::abs(out[0][i] - out[0][i - 1]));
+            for (std::size_t i = 4800; i + 200 < out[0].size(); i += 100)
+                low = std::min(low, *std::max_element(out[0].begin() + static_cast<std::ptrdiff_t>(i), out[0].begin() + static_cast<std::ptrdiff_t>(i + 200)));
+            CHECK(step < 0.06f);
+            CHECK(low > 0.3f);
+            // Cambiarlo sonando no da chasquidos, y al volver a 0 queda como estaba.
+            e.setKeyShift(0, 0);
+            const auto back = render(e, 48000);
+            for (std::size_t i = 1; i < back[0].size(); ++i) step = std::max(step, std::abs(back[0][i] - back[0][i - 1]));
+            CHECK(step < 0.06f);
+            CHECK_THAT(frequency(back[0], 9600), WithinAbs(lock ? 440.0 : 440.0 * tempo, 1.0));
+        }
+}
+
 TEST_CASE("Con el tono bloqueado los golpes caen en su sitio y suenan una vez") {
     auto t = beat(40);
     t->attacks = findAttacks(*t);

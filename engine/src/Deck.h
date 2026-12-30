@@ -36,7 +36,8 @@ public:
     void touch(bool on) noexcept;
     void scratch(double frames) noexcept;
 
-    StereoSample next(double tempo, bool keyLock, const StemLevels& levels) noexcept;
+    // tempo: velocidad; pitch: a qué tono se oye. Iguales, como un plato.
+    StereoSample next(double tempo, double pitch, const StemLevels& levels) noexcept;
 
     const Track* track() const noexcept { return track_; }
     bool uses(const Track* track) const noexcept;
@@ -93,6 +94,7 @@ private:
     double startSeconds_ = 0.0, brakeSeconds_ = 0.0;
     double startStep_ = 0.0, brakeStep_ = 0.0;
     float moving_ = 1.0f; // un plato casi parado apenas suena
+    double pitch_ = 1.0;
     double velocity_ = 1.0; // la última usada, con signo
     bool reverse_ = false;
 

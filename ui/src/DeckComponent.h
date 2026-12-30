@@ -1,15 +1,28 @@
 #pragma once
 #include "Controls.h"
 #include "CueStore.h"
+#include "GridStore.h"
 #include "StemService.h"
 #include "TrackLoader.h"
 #include "WaveformViews.h"
 #include "vynl/Engine.h"
+#include "vynl/Key.h"
+
+// Zona pulsable sobre un dato de la cabecera: solo dibuja la marca de que se abre.
+class HeaderTap : public juce::Button {
+public:
+    HeaderTap() : juce::Button({}) { setWantsKeyboardFocus(false); }
+    void paintButton(juce::Graphics& g, bool over, bool) override {
+        const auto area = getLocalBounds().toFloat();
+        g.setColour(getToggleState() ? theme::text : over ? theme::dimText : theme::faintText);
+        g.fillRect(area.withTop(area.getBottom() - 2.0f));
+    }
+};
 
 class DeckComponent : public juce::Component, public juce::FileDragAndDropTarget,
                       public juce::DragAndDropTarget {
 public:
-    DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, StemService& stems, int deck);
+    DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, GridStore& grids, StemService& stems, int deck);
     ~DeckComponent() override { if (stemRequest_ != nullptr) stemRequest_->cancelled = true; }
     void setOther(const DeckComponent& other) { other_ = &other; }
 
@@ -22,9 +35,9 @@ public:
     // Para la pantalla y las controladoras.
     void cue(bool down);
     void sync();
-    void loop(int beats);
+    void loop(double beats);
     void hotCue(size_t index, bool down = true);
-    enum class PadMode { cues, loop, roll, jump, stems };
+    enum class PadMode { cues, loop, roll, jump, stems, key, grid }; // los dos últimos se abren desde la cabecera
     void setPadMode(PadMode mode);
     void roll(double beats, bool down);
     void loopEdge(bool out);
@@ -54,11 +67,17 @@ public:
     void toggleStem(size_t index);
 
     const vynl::DeckState& state() const { return state_; }
-    const LocalTrack* track() const { return track_ != nullptr ? &track_->meta : nullptr; }
+    const LocalTrack* track() const { return track_ != nullptr ? &meta_ : nullptr; }
+    void shiftKey(int semitones); // respecto a como está
+    void matchKey();              // el mínimo cambio para que encaje con el otro deck
+    int keyShift() const { return keyShift_; }
+    int keyNow() const { return vynl::transpose(meta_.key, keyShift_); }
+    void setAutoGain(bool on);
     double bpmNow() const; // con el tempo aplicado; 0 = desconocido
 
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void()> onTrackChanged;
+    std::function<void(const juce::File&, double bpm)> onGridChanged;
     std::function<void(bool)> onKeyLock, onQuantize;
     void setKeyLock(bool on);
 
@@ -85,6 +104,13 @@ private:
     void updateCells();
     void updatePads();
     void pad(size_t index, bool down);
+    void layoutPads();
+    void layoutLoops();
+    void gridPad(size_t index);
+    void setGridTo(double firstBeat, double bpm); // se guarda al soltar
+    void saveGrid();
+    void tap();
+    void setKeyShift(int semitones);
     void requestStems();
     void stemButton();
     void showStems(const juce::String& text);
@@ -97,6 +123,7 @@ private:
     vynl::Engine& engine_;
     TrackLoader& loader_;
     CueStore& cues_;
+    GridStore& grids_;
     StemService& stems_;
     std::shared_ptr<StemService::Request> stemRequest_; // en curso para el track puesto
     bool stemsReady_ = false;
@@ -106,6 +133,7 @@ private:
     const DeckComponent* other_ = nullptr;
 
     std::shared_ptr<const LoadedTrack> track_;
+    LocalTrack meta_; // la del track puesto, con la rejilla corregida
     // Enviado al motor y pendiente de que lo confirme.
     std::shared_ptr<const LoadedTrack> pendingTrack_;
     const void* pendingId_ = nullptr;
@@ -114,6 +142,14 @@ private:
     WaveMarks marks_;
     bool loopOpen_ = false; // marcada la entrada, falta la salida
     PadMode padMode_ = PadMode::cues;
+    int keyShift_ = 0;
+    bool autoGain_ = true, gridDirty_ = false;
+    int repeatPad_ = -1; // mantenido: se repite
+    juce::uint32 repeatAt_ = 0;
+    std::vector<double> taps_; // posiciones de los toques, en frames
+    juce::uint32 lastTap_ = 0;
+    int firstLoop_ = 3, shownLoops_ = 0; // qué largos de bucle se ven
+    double lastLoop_ = 0.0;
     // Empujón del jog: segundos de canción que faltan por ganar o perder.
     double jogDebt_ = 0.0, jogBend_ = 0.0, heldBend_ = 0.0;
     juce::uint32 jogTime_ = 0;
@@ -128,12 +164,14 @@ private:
 
     WaveformView detail_, overview_;
     Cell play_, cue_, sync_, keyLock_;
-    std::array<Cell, 5> loops_;
+    std::array<Cell, 11> loops_;
+    Cell shorter_, longer_;
+    HeaderTap keyTap_, gridTap_;
     std::array<Cell, 8> hotCues_, pads_;
     std::array<Cell, 5> modes_;
     Cell slip_{"SLIP"}, quantize_{"CUANT"}, reverse_{"REV"};
     Fader tempo_;
     Cell stemButton_;
     std::array<std::unique_ptr<StemCell>, vynl::kStems> stemCells_;
-    juce::Rectangle<int> stemRow_, header_, phase_, tempoText_;
+    juce::Rectangle<int> loopRow_, stemRow_, header_, phase_, tempoText_;
 };

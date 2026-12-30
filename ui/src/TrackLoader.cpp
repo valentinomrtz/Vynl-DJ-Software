@@ -4,6 +4,7 @@
 #include <new>
 #include <string_view>
 #include "vynl/Attacks.h"
+#include "vynl/Loudness.h"
 
 namespace {
 constexpr int kOverviewPoints = 2000;
@@ -105,6 +106,8 @@ LoadResult TrackLoader::decode(const juce::File& file) {
         *track, std::max(1, static_cast<int>(track->frames() / kOverviewPoints)));
 
     track->attacks = vynl::findAttacks(*track);
+    info->attacks = track->attacks;
+    info->autoGain = vynl::autoGain(vynl::measureLoudness(*track));
 
     LoadResult result;
     result.audio = std::move(track);

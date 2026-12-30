@@ -42,6 +42,7 @@ struct Engine::Channel {
         return quantize && framesPerBeat > 0.0 ? std::max(0.0, firstBeat + std::round(beat()) * framesPerBeat) : deck.position();
     }
     double tempoNow = 1.0;
+    double shiftNow = 1.0;
     float volumeNow = 1.0f;
     float pflNow = 0.0f;
     bool lockNow = false;
@@ -51,6 +52,8 @@ struct Engine::Channel {
     double beatsPerSample = 1.0 / 24000.0; // 120 BPM hasta saber otra cosa
     std::array<std::atomic<bool>, kFxUnits> fxAssign{};
     std::atomic<bool> keyLock{false};
+    std::atomic<double> shift{1.0}; // razón de frecuencias
+    std::atomic<float> autoGain{0.0f};
     std::array<std::atomic<float>, kStems> stems{1.0f, 1.0f, 1.0f, 1.0f};
     StemLevels stemsNow{1.0f, 1.0f, 1.0f, 1.0f};
     StripSettings settings;
@@ -208,6 +211,12 @@ void Engine::setFilter(int deck, float position) {
 void Engine::setCrossfader(float position) { storeClamped(crossfader_, position, 0.0f, 1.0f); }
 void Engine::setKeyLock(int deck, bool on) {
     if (validDeck(deck)) channels_[static_cast<std::size_t>(deck)]->keyLock.store(on, std::memory_order_relaxed);
+}
+void Engine::setKeyShift(int deck, int semitones) {
+    if (validDeck(deck)) channels_[static_cast<std::size_t>(deck)]->shift.store(std::exp2(std::clamp(semitones, -6, 6) / 12.0), std::memory_order_relaxed);
+}
+void Engine::setAutoGain(int deck, float db) {
+    if (validDeck(deck)) storeClamped(channels_[static_cast<std::size_t>(deck)]->autoGain, db, -24.0f, 12.0f);
 }
 void Engine::setFxType(int unit, int slot, FxType type) {
     if (validSlot(unit, slot) && type >= FxType{} && type < FxType::count)
@@ -384,7 +393,7 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
     const float crossfader = crossfader_.load(std::memory_order_relaxed);
     for (auto& pointer : channels_) {
         auto& c = *pointer;
-        c.settings.trim = c.trim.load(std::memory_order_relaxed);
+        c.settings.trim = c.trim.load(std::memory_order_relaxed) + c.autoGain.load(std::memory_order_relaxed);
         for (std::size_t b = 0; b < 3; ++b) c.settings.eq[b] = c.eq[b].load(std::memory_order_relaxed);
         c.settings.filter = c.filter.load(std::memory_order_relaxed);
         for (std::size_t u = 0; u < kFxUnits; ++u) {
@@ -419,12 +428,13 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
         for (std::size_t index = 0; index < channels_.size(); ++index) {
             auto& c = *channels_[index];
             approach(c.tempoNow, c.tempo.load(std::memory_order_relaxed), smoothing_);
+            approach(c.shiftNow, c.shift.load(std::memory_order_relaxed), smoothing_);
             approach(c.volumeNow, c.volume.load(std::memory_order_relaxed), smoothing_);
             approach(c.pflNow, c.pfl.load(std::memory_order_relaxed) ? 1.0f : 0.0f, smoothing_);
 
             for (std::size_t k = 0; k < c.stemsNow.size(); ++k)
                 approach(c.stemsNow[k], c.stems[k].load(std::memory_order_relaxed), smoothing_);
-            const auto s = c.strip.process(c.deck.next(c.tempoNow, c.lockNow, c.stemsNow), c.settings);
+            const auto s = c.strip.process(c.deck.next(c.tempoNow, (c.lockNow ? 1.0 : c.tempoNow) * c.shiftNow, c.stemsNow), c.settings);
             const float left = s.left * c.volumeNow;
             const float right = s.right * c.volumeNow;
             const float side = index == 0 ? 1.0f - crossfaderNow_ : index == 1 ? crossfaderNow_ : 1.0f;

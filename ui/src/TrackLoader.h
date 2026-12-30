@@ -14,6 +14,8 @@ struct LoadedTrack {
     double sampleRate = 0.0;
     std::int64_t frames = 0;
     double traktorOffsetMs = 0.0; // lo que hay que sumar a los tiempos de Traktor
+    float autoGain = 0.0f;                 // dB, para igualar el volumen con las demás
+    std::vector<std::int64_t> attacks;     // para afinar la rejilla
     vynl::Waveform detail;
     vynl::Waveform overview;
 };

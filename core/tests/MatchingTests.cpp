@@ -66,4 +66,10 @@ TEST_CASE("Tonalidades en la rueda de Camelot") {
     CHECK_FALSE(compatible(0, 2));
     CHECK_FALSE(compatible(7, 21));
     CHECK_FALSE(compatible(-1, 0));
+    CHECK(transpose(11, 1) == 0);
+    CHECK(transpose(12, -1) == 23);
+    CHECK(transpose(-1, 3) == -1);
+    CHECK(matchingShift(0, 7) == 0);
+    for (int a = 0; a < 24; ++a)
+        for (int b = 0; b < 24; ++b) CHECK(compatible(transpose(a, matchingShift(a, b)), b));
 }

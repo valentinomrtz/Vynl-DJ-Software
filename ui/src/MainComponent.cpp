@@ -25,7 +25,8 @@ juce::File stemsCache(const juce::PropertiesFile& settings) {
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     : settings_(settings), look_(look), engine_(kDecks),
-      cues_(settings.getFile().getSiblingFile("hotcues.json")),
+      cues_(settings.getFile().getSiblingFile("hotcues.json")), grids_(settings.getFile().getSiblingFile("rejillas.json")),
+      history_(settings.getFile().getSiblingFile("historial")),
       stems_(stemsFolder(settings), stemsCache(settings)), fx_(engine_, settings), mixer_(engine_),
       master_("MAIN", utf8("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
       cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
@@ -45,9 +46,10 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     profile_.onChange = [this] { chooseProfile(profile_.getSelectedItemIndex()); };
 
     for (int i = 0; i < kDecks; ++i) {
-        auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, stems_, i));
+        auto* deck = decks_.add(new DeckComponent(engine_, loader_, cues_, grids_, stems_, i));
         deck->onFileDropped = [this, i](const juce::File& file) { loadFile(i, file); };
         deck->onTrackChanged = [this] { sources_.setLoaded(decks_[0]->track(), decks_[1]->track()); };
+        deck->onGridChanged = [this](const juce::File& file, double bpm) { sources_.setBpm(file, bpm); };
         const auto key = "keyLock" + juce::String(i);
         deck->setKeyLock(settings_.getBoolValue(key));
         const auto quantize = "quantize" + juce::String(i);
@@ -58,12 +60,14 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     }
     decks_[0]->setOther(*decks_[1]);
     decks_[1]->setOther(*decks_[0]);
+    for (const auto& [path, grid] : grids_.all()) sources_.setBpm(juce::File(path), grid.bpm);
+    sources_.setHistory(history_);
     sources_.onLoad = [this](int deck, const LocalTrack& track) { decks_[deck]->load(track); };
     sources_.reference = [this]() -> SourcesComponent::Reference {
         // El que suena; si no suena ninguno, el que tenga algo cargado.
         for (const bool mustPlay : {true, false})
             for (auto* deck : decks_)
-                if (deck->track() != nullptr && (deck->state().playing || !mustPlay)) return {deck->bpmNow(), deck->track()->key};
+                if (deck->track() != nullptr && (deck->state().playing || !mustPlay)) return {deck->bpmNow(), deck->keyNow()};
         return {};
     };
 
@@ -90,6 +94,8 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     };
     panel_.onBrake = [this](double seconds) { for (int i = 0; i < kDecks; ++i) engine_.setPlatter(i, 0.0, seconds); };
     panel_.onBrake(SettingsComponent::brake(settings_));
+    panel_.onAutoGain = [this](bool on) { for (auto* deck : decks_) deck->setAutoGain(on); };
+    panel_.onAutoGain(SettingsComponent::autoGain(settings_));
     engine_.setLimiter(true);
     panel_.onTempoRange(SettingsComponent::tempoRange(settings_));
     record_.setTitle("Grabar");
@@ -207,7 +213,7 @@ void MainComponent::run(const Binding& b, bool down) {
         return;
     }
     if (!down) return;
-    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loop(1 << from(b.command, C::loop1));
+    if (b.command >= C::loop8th && b.command <= C::loop16) return deck.loop(0.125 * (1 << from(b.command, C::loop8th)));
     if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.toggleStem(from(b.command, C::stemDrums));
     if (b.command >= C::fx11 && b.command <= C::fx23) {
         const int place = static_cast<int>(from(b.command, C::fx11));
@@ -229,6 +235,9 @@ void MainComponent::run(const Binding& b, bool down) {
         case C::folderIn: return sources_.folderIn();
         case C::beatsBack16: return deck.jumpBeats(-16);
         case C::beatsForward16: return deck.jumpBeats(16);
+        case C::keyDown: return deck.shiftKey(-1);
+        case C::keyUp: return deck.shiftKey(1);
+        case C::keyMatch: return deck.matchKey();
         case C::slip: return deck.toggleSlip();
         case C::quantize: return deck.toggleQuantize();
         case C::reverse: return deck.toggleReverse();
@@ -264,7 +273,7 @@ void MainComponent::turn(const Binding& b, float position) {
 bool MainComponent::lit(const Binding& b) const {
     using C = Command;
     const auto& deck = *decks_[b.deck];
-    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loops(1 << from(b.command, C::loop1));
+    if (b.command >= C::loop8th && b.command <= C::loop16) return deck.loops(0.125 * (1 << from(b.command, C::loop8th)));
     if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hasHotCue(from(b.command, C::hotCue1));
     if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.stemOn(from(b.command, C::stemDrums));
     if (b.command >= C::fx11 && b.command <= C::fx23) {
@@ -314,6 +323,28 @@ void MainComponent::refresh() {
     }
     for (auto* deck : decks_) deck->refreshPhase(); // con los dos decks ya leídos
     updateLights();
+    updateHistory();
+}
+
+// Una canción cuenta como pinchada cuando se la ha oído un rato, no por cargarla o probarla en cascos.
+void MainComponent::updateHistory() {
+    const auto now = juce::Time::getMillisecondCounter();
+    const double elapsed = juce::jlimit(0.0, 0.2, (now - heardTime_) / 1000.0);
+    heardTime_ = now;
+    for (int i = 0; i < kDecks; ++i) {
+        const auto& state = decks_[i]->state();
+        const auto* track = decks_[i]->track();
+        auto& heard = heard_[static_cast<size_t>(i)];
+        if (state.track != heard.track) heard = {state.track, {}, 0.0, false};
+        if (track == nullptr || heard.noted || !state.playing || state.peak < 0.001f || !mixer_.audible(i)) continue;
+        if (heard.seconds == 0.0) heard.since = juce::Time::getCurrentTime();
+        heard.seconds += elapsed;
+        if (heard.seconds < settings_.getDoubleValue("historySeconds", 20.0)) continue;
+        heard.noted = true;
+        if (!history_.add({heard.since, i, track->title, track->artist, track->bpm, juce::String(vynl::camelot(track->key)), track->file}))
+            notice("No se ha podido guardar el historial", true);
+        sources_.setHistory(history_);
+    }
 }
 
 MainComponent::~MainComponent() {

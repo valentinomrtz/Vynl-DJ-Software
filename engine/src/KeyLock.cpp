@@ -111,12 +111,12 @@ double KeyLock::bestMatch(const Track& track, double centre) const noexcept {
     return static_cast<double>(base + best) + (current_ - std::floor(current_));
 }
 
-void KeyLock::plan(const Track& track, double nominal, double tempo) noexcept {
-    const double step = track.sampleRate / outputRate_;
+void KeyLock::plan(const Track& track, double nominal, double tempo, double pitch) noexcept {
+    const double unit = track.sampleRate / outputRate_, step = unit * pitch;
     const auto next = std::lower_bound(track.attacks.begin(), track.attacks.end(), static_cast<std::int64_t>(nominal));
     if (next != track.attacks.end()) {
         // Frames de salida hasta el golpe. Si está cerca, se entra ya en la posición que llega clavada.
-        const double until = (static_cast<double>(*next) - nominal) / (tempo * step);
+        const double until = (static_cast<double>(*next) - nominal) / (tempo * unit);
         // El margen incluye un salto entero: mientras dura no se revisa nada.
         if (until <= (kAttackFade + kSpliceFade + 2.0 * kCheckSeconds) * outputRate_) {
             const double exact = static_cast<double>(*next) - until * step;
@@ -127,16 +127,16 @@ void KeyLock::plan(const Track& track, double nominal, double tempo) noexcept {
     }
     if (std::abs(current_ - nominal) < kMaxDrift * track.sampleRate) return;
     // Se apunta algo por delante de la deriva, para que el siguiente salto tarde más.
-    const double lead = std::clamp((tempo - 1.0) * 0.05, -0.004, 0.004) * track.sampleRate;
+    const double lead = std::clamp((tempo - pitch) * 0.05, -0.004, 0.004) * track.sampleRate;
     fadeTo(bestMatch(track, nominal + lead), kSpliceFade);
 }
 
-StereoSample KeyLock::next(const Track& track, double nominal, double tempo, const StemLevels& levels) noexcept {
+StereoSample KeyLock::next(const Track& track, double nominal, double tempo, double pitch, const StemLevels& levels) noexcept {
     if (fade_ == 0 && --wait_ <= 0) {
         wait_ = static_cast<int>(kCheckSeconds * outputRate_);
-        plan(track, nominal, tempo);
+        plan(track, nominal, tempo, pitch);
     }
-    const double step = track.sampleRate / outputRate_;
+    const double step = pitch * track.sampleRate / outputRate_;
     auto out = readTrack(track, current_, levels);
     current_ += step;
     if (fade_ > 0) {

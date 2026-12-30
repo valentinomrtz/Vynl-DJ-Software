@@ -13,6 +13,8 @@ public:
     void setGain(int deck, float position) { channels_[static_cast<size_t>(deck)]->trim.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
     void setFilter(int deck, float position) { channels_[static_cast<size_t>(deck)]->filter.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
     void setCrossfader(float position) { crossfader_.setValue(position, juce::sendNotificationSync); }
+    // Si a este lado del crossfader se le oye.
+    bool audible(int deck) const { return deck == 0 ? crossfader_.getValue() < 0.99 : crossfader_.getValue() > 0.01; }
     void toggleHeadphones(int deck);
     bool headphones(int deck) const { return channels_[static_cast<size_t>(deck)]->headphones.getToggleState(); }
     void paint(juce::Graphics& g) override;

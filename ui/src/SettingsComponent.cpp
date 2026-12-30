@@ -5,7 +5,7 @@ juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 constexpr std::array<double, 4> kBrakes{0.0, 0.5, 1.0, 2.0};
 constexpr std::array<double, 4> kRanges{6.0, 10.0, 16.0, 50.0};
 constexpr std::array<const char*, kFeels> kFeelNames{"Jog al mezclar", "Jog en pausa", "Jog buscando", "Jog en la lista", "Pitch", "Jog en scratch"};
-constexpr std::array<const char*, 6> kGeneralNames{"Colores de la onda", "Recorrido del tempo", "Frenado al pausar", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
+constexpr std::array<const char*, 7> kGeneralNames{"Colores de la onda", "Recorrido del tempo", "Frenado al pausar", "Igualar el volumen de las canciones", "Carpeta de música", "Carpeta de grabaciones", "Dibujar con la tarjeta gráfica"};
 juce::File folderOr(const juce::PropertiesFile& settings, const char* key, const juce::File& usual) {
     const auto chosen = settings.getValue(key);
     return juce::File::isAbsolutePath(chosen) ? juce::File(chosen) : usual;
@@ -97,6 +97,13 @@ SettingsComponent::SettingsComponent(juce::PropertiesFile& settings, juce::Audio
         };
         addChildComponent(cell);
     }
+    autoGain_.setTitle("Igualar el volumen");
+    autoGain_.onClick = [this] {
+        settings_.setValue("autoGain", !autoGain(settings_));
+        updateGeneral();
+        if (onAutoGain) onAutoGain(autoGain(settings_));
+    };
+    addChildComponent(autoGain_);
     for (size_t i = 0; i < brakes_.size(); ++i) {
         brakes_[i].setButtonText(i == 0 ? juce::String("Al instante") : juce::String(kBrakes[i], i == 1 ? 1 : 0).replace(".", ",") + " s");
         brakes_[i].setTitle("Frenado " + brakes_[i].getButtonText());
@@ -145,7 +152,7 @@ void SettingsComponent::show(Page page) {
     for (auto& r : ranges_) r.setVisible(page == general);
     for (auto& b : brakes_) b.setVisible(page == general);
     for (auto& w : waves_) w.setVisible(page == general);
-    set({&music_, &recordings_, &gpu_}, page == general);
+    set({&autoGain_, &music_, &recordings_, &gpu_}, page == general);
     audio_.reset();
     if (page == sound) {
         audio_ = std::make_unique<juce::AudioDeviceSelectorComponent>(devices_, 0, 0, 1, 4, false, false, false, false);
@@ -237,6 +244,8 @@ void SettingsComponent::updateGeneral() {
     for (size_t i = 0; i < ranges_.size(); ++i) ranges_[i].setToggleState(kRanges[i] == range, juce::dontSendNotification);
     for (size_t i = 0; i < waves_.size(); ++i) waves_[i].setToggleState(i == static_cast<size_t>(waveStyle(settings_)), juce::dontSendNotification);
     for (size_t i = 0; i < brakes_.size(); ++i) brakes_[i].setToggleState(kBrakes[i] == brake(settings_), juce::dontSendNotification);
+    autoGain_.setToggleState(autoGain(settings_), juce::dontSendNotification);
+    autoGain_.setButtonText(autoGain(settings_) ? utf8("Sí") : "No");
     music_.setButtonText(musicFolder(settings_).getFullPathName());
     recordings_.setButtonText(recordingsFolder(settings_).getFullPathName());
     gpu_.setButtonText(gpu_.getToggleState() ? utf8("Sí (al volver a abrir)") : "No (al volver a abrir)");
@@ -322,7 +331,8 @@ void SettingsComponent::resized() {
                     r.setBounds(row.removeFromLeft(90));
                     row.removeFromLeft(1);
                 }
-            else (i == 3 ? music_ : i == 4 ? recordings_ : gpu_).setBounds(row);
+            else if (i == 3) autoGain_.setBounds(row.removeFromLeft(90));
+            else (i == 4 ? music_ : i == 5 ? recordings_ : gpu_).setBounds(row);
         }
     }
 }

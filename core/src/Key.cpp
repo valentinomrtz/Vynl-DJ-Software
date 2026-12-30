@@ -18,6 +18,20 @@ std::string camelot(Key key) {
     return std::to_string(w.hour) + (w.major ? "B" : "A");
 }
 
+Key transpose(Key key, int semitones) {
+    if (!known(key)) return key;
+    const int mode = key < 12 ? 0 : 12;
+    return mode + ((key - mode + semitones) % 12 + 12) % 12;
+}
+
+int matchingShift(Key mine, Key other) {
+    if (!known(mine) || !known(other)) return 0;
+    for (int s = 0; s <= 6; ++s)
+        for (const int shift : {-s, s})
+            if (compatible(transpose(mine, shift), other)) return shift;
+    return 0;
+}
+
 bool compatible(Key a, Key b) {
     if (!known(a) || !known(b)) return false;
     const auto x = wheel(a), y = wheel(b);

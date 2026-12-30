@@ -192,7 +192,7 @@ void Deck::releaseToTail() noexcept {
         quietest->gain *= moving_;
         if (locked_) {
             quietest->position = keyLock_.audiblePosition();
-            quietest->step = unit(); // sonaba a su tono original
+            quietest->step = pitch_ * unit();
         }
     }
     main_.gain = 0.0f;
@@ -238,16 +238,18 @@ void Deck::followSlip(double tempo) noexcept {
     away_ = away;
 }
 
-StereoSample Deck::next(double tempo, bool keyLock, const StemLevels& levels) noexcept {
+StereoSample Deck::next(double tempo, double pitch, const StemLevels& levels) noexcept {
     StereoSample out;
     if (track_ != nullptr && scratching_ && !touched_ && --scratchIdle_ <= 0) endScratch();
-    // Con el tempo original no hay nada que corregir; y un plato frenado o en la mano suena a plato.
+    // Si tempo y tono coinciden no hay nada que corregir; y un plato frenado o en la mano suena a plato.
     const bool steady = !scratching_ && !reverse_ && !braking() && (motor_ >= 1.0 || !playing_);
-    if (const bool lock = keyLock && steady && std::abs(tempo - 1.0) > 1.0e-5; lock != locked_) {
+    if (const bool lock = steady && std::abs(tempo - pitch) > 1.0e-5; lock != locked_) {
         releaseToTail(); // funde lo que sonaba con lo nuevo
         locked_ = lock;
         keyLock_.reset(main_.position);
     }
+
+    pitch_ = pitch;
 
     for (auto& tail : tails_) {
         if (tail.gain <= 0.0f) continue;
@@ -266,7 +268,7 @@ StereoSample Deck::next(double tempo, bool keyLock, const StemLevels& levels) no
         main_.gain = std::min(1.0f, main_.gain + fadeStep_);
         auto s = StereoSample{};
         if (locked_) {
-            s = keyLock_.next(*track_, main_.position, tempo, levels);
+            s = keyLock_.next(*track_, main_.position, tempo, pitch, levels);
             const float fade = endFade(*track_, main_.position);
             s = {s.left * fade, s.right * fade};
         } else {

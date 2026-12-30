@@ -53,6 +53,8 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
         if (current_ == local) {
             if (!juce::isPositiveAndBelow(row, visibleFolders_.size()) || library_ == nullptr) return juce::String();
             const int f = visibleFolders_[static_cast<size_t>(row)];
+            if (f == kHistory) return juce::String("Historial");
+            if (f <= kSession) return history_->sessions()[static_cast<size_t>(sessionOf(f))].entries.front().time.formatted("%d/%m/%Y, %H:%M");
             return f < 0 ? juce::String("Todas") : utf8(library_->folders[static_cast<size_t>(f)].name.c_str());
         }
         return juce::isPositiveAndBelow(row, playlists_.size()) ? playlists_[static_cast<size_t>(row)].name : juce::String();
@@ -198,6 +200,7 @@ void SourcesComponent::loadLibrary(const juce::File& file, const juce::File& mus
             folderNames.push_back(parts.joinIntoString(" ").toStdString());
             paths.push_back(std::move(path));
         }
+        for (size_t i = 0; i < library->collection.tracks.size(); ++i) library->byPath[library->collection.tracks[i].file.getFullPathName()] = static_cast<int>(i);
         library->folders = vynl::buildFolders(paths);
         std::vector<vynl::TrackInfo> infos;
         for (const auto& t : library->collection.tracks) {
@@ -348,6 +351,7 @@ void SourcesComponent::enterList() {
 }
 
 bool SourcesComponent::expandable(int f) const {
+    if (f < 0) return f == kHistory;
     const auto next = static_cast<size_t>(f) + 1;
     return next < library_->folders.size() && library_->folders[next].parent == f;
 }
@@ -357,7 +361,16 @@ void SourcesComponent::showFolders() {
     visibleFolders_.clear();
     int selected = 0;
     if (current_ == local && library_ != nullptr) {
-        visibleFolders_.push_back(-1);
+        visibleFolders_.push_back(kAll);
+        if (history_ != nullptr && !history_->sessions().empty()) {
+            const auto add = [&](int f) {
+                if (f == folder_) selected = static_cast<int>(visibleFolders_.size());
+                visibleFolders_.push_back(f);
+            };
+            add(kHistory);
+            if (openFolders_.count(kHistory) != 0)
+                for (int s = 0; s < static_cast<int>(history_->sessions().size()); ++s) add(kSession - s);
+        }
         for (int f = 0; f < static_cast<int>(library_->folders.size()); ++f) {
             bool visible = true;
             for (int up = library_->folders[static_cast<size_t>(f)].parent; up >= 0; up = library_->folders[static_cast<size_t>(up)].parent)
@@ -375,7 +388,7 @@ void SourcesComponent::showFolders() {
 void SourcesComponent::openFolder(int row) {
     if (!juce::isPositiveAndBelow(row, visibleFolders_.size())) return;
     const int f = visibleFolders_[static_cast<size_t>(row)];
-    if (f >= 0 && expandable(f)) {
+    if (expandable(f)) {
         // El primer toque la abre; el segundo, con ella ya elegida, la cierra.
         if (openFolders_.count(f) == 0) openFolders_.insert(f);
         else if (f == folder_) openFolders_.erase(f);
@@ -393,8 +406,9 @@ void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool
         g.setColour(theme::cue);
         g.fillRect(0, 0, 6, h);
     }
-    const int left = 12 + (folder != nullptr ? folder->depth * 18 : 0);
-    if (folder != nullptr && expandable(f)) {
+    const int session = sessionOf(f);
+    const int left = 12 + (folder != nullptr ? folder->depth * 18 : f <= kSession ? 18 : 0);
+    if (expandable(f)) {
         const float x = static_cast<float>(left) + 4.0f, y = 0.5f * static_cast<float>(h);
         juce::Path arrow;
         if (openFolders_.count(f) != 0) arrow.addTriangle(x - 5.0f, y - 3.0f, x + 5.0f, y - 3.0f, x, y + 4.0f);
@@ -404,11 +418,11 @@ void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool
     }
     const int text = left + 16;
     g.setColour(ink);
-    g.setFont(folder == nullptr || folder->depth == 0 ? theme::strong(14.0f) : theme::body(14.0f));
+    g.setFont(f > kSession && (folder == nullptr || folder->depth == 0) ? theme::strong(14.0f) : theme::body(14.0f));
     g.drawText(playlistModel_.name(row), text, 0, w - text - 56, h, juce::Justification::centredLeft);
     g.setColour(dim);
     g.setFont(theme::body(13.0f));
-    g.drawText(juce::String(folder != nullptr ? folder->tracks.size() : library_->collection.tracks.size()), w - 56, 0, 44, h, juce::Justification::centredRight);
+    g.drawText(juce::String(session >= 0 ? history_->sessions()[static_cast<size_t>(session)].entries.size() : folder != nullptr ? folder->tracks.size() : library_->collection.tracks.size()), w - 56, 0, 44, h, juce::Justification::centredRight);
 }
 
 juce::var SourcesComponent::dragDescription(int row) const {
@@ -452,14 +466,25 @@ void SourcesComponent::filterLocal() {
     }
     const std::vector<int>* inside = juce::isPositiveAndBelow(folder_, library_->folders.size()) ? &library_->folders[static_cast<size_t>(folder_)].tracks : nullptr;
     int elsewhere = 0;
-    for (const int row : found.rows) {
+    const auto fits = [&](const LocalTrack& t) { return near.bpm <= 0.0 || (vynl::compatible(near.key, t.key) && std::abs(bpmOf(t) / near.bpm - 1.0) <= 0.06); };
+    const int session = history_ != nullptr && !history_->sessions().empty() ? sessionOf(folder_) : -1;
+    if (session >= 0) { // en el orden en que sonaron
+        const std::set<int> wanted(found.rows.begin(), found.rows.end());
+        for (const auto& e : history_->sessions()[static_cast<size_t>(session)].entries) {
+            const auto it = library_->byPath.find(e.file.getFullPathName());
+            const int row = it != library_->byPath.end() ? it->second : -1;
+            if (row < 0 ? typed.isNotEmpty() || near.bpm > 0.0 : wanted.count(row) == 0 || !fits(tracks[static_cast<size_t>(row)])) continue;
+            rows_.push_back({{e.title, e.artist, {}, row >= 0 ? tracks[static_cast<size_t>(row)].seconds : 0.0, true},
+                             e.time.formatted("%H:%M"), {row >= 0 ? vynl::MatchLevel::exact : vynl::MatchLevel::none, row}});
+        }
+    } else for (const int row : found.rows) {
         if (inside != nullptr && !std::binary_search(inside->begin(), inside->end(), row)) {
             ++elsewhere;
             continue;
         }
         const auto i = static_cast<size_t>(row);
-        if (near.bpm > 0.0 && !(vynl::compatible(near.key, tracks[i].key) && std::abs(tracks[i].bpm / near.bpm - 1.0) <= 0.06)) continue;
-        rows_.push_back({{tracks[i].title, tracks[i].artist, {}, tracks[i].seconds, true},
+        if (!fits(tracks[i])) continue;
+        rows_.push_back({{tracks[i].title, tracks[i].artist, {}, tracks[i].seconds, true}, {},
                          {vynl::MatchLevel::exact, row}});
     }
     trackBox_.deselectAllRows();
@@ -469,7 +494,7 @@ void SourcesComponent::filterLocal() {
     auto text = songs(rows_.size());
     if (rows_.empty() && typed.isNotEmpty()) text = elsewhere > 0 ? utf8("Nada en esta carpeta; ") + juce::String(elsewhere) + " en las otras" : juce::String("Nada con ese nombre");
     else if (found.approximate) text << (rows_.size() == 1 ? " parecida" : " parecidas");
-    if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && inside == nullptr && near.bpm <= 0.0)
+    if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && inside == nullptr && session < 0 && near.bpm <= 0.0)
         text << utf8(". Otras ") << missing << utf8(" de Traktor ya no están en el disco");
     status(text);
     updateButtons();
@@ -553,13 +578,13 @@ void SourcesComponent::moveSelection(int rows) {
 
 void SourcesComponent::folderOut() {
     if (!inFolders_ || current_ != local) return navigate(true);
-    if (folder_ < 0 || library_ == nullptr) return;
+    if (folder_ == kAll || library_ == nullptr) return;
     if (openFolders_.erase(folder_) != 0) return showFolders();
-    chooseFolder(library_->folders[static_cast<size_t>(folder_)].parent); // -1 = todas
+    chooseFolder(parentOf(folder_)); // -1 = todas
 }
 
 void SourcesComponent::folderIn() {
-    if (inFolders_ && current_ == local && folder_ >= 0 && library_ != nullptr && expandable(folder_) && openFolders_.insert(folder_).second)
+    if (inFolders_ && current_ == local && library_ != nullptr && expandable(folder_) && openFolders_.insert(folder_).second)
         return showFolders();
     navigate(false);
     if (trackBox_.getSelectedRow() < 0) step(trackBox_, 0);
@@ -580,11 +605,34 @@ void SourcesComponent::setMusic(const juce::File& music) {
 
 LocalTrack SourcesComponent::describe(const juce::File& file) const {
     if (library_ != nullptr)
-        for (const auto& track : library_->collection.tracks)
-            if (track.file == file) return track;
+        if (const auto it = library_->byPath.find(file.getFullPathName()); it != library_->byPath.end()) return library_->collection.tracks[static_cast<size_t>(it->second)];
     LocalTrack track;
     track.file = file;
     return track;
+}
+
+void SourcesComponent::setHistory(const History& history) {
+    // Al empezar una sesión nueva, las anteriores bajan un puesto.
+    const auto before = history_ != nullptr ? sessionCount_ : history.sessions().size();
+    const bool shifted = history.sessions().size() > before && folder_ <= kSession;
+    history_ = &history;
+    sessionCount_ = history.sessions().size();
+    if (shifted) --folder_;
+    if (current_ != local || library_ == nullptr) return;
+    showFolders();
+    if (sessionOf(folder_) == 0) filterLocal();
+    trackBox_.repaint();
+}
+
+void SourcesComponent::setBpm(const juce::File& file, double bpm) {
+    bpms_[file.getFullPathName()] = bpm;
+    trackBox_.repaint();
+}
+
+double SourcesComponent::bpmOf(const LocalTrack& track) const {
+    if (bpms_.empty()) return track.bpm;
+    const auto it = bpms_.find(track.file.getFullPathName());
+    return it != bpms_.end() ? it->second : track.bpm;
 }
 
 void SourcesComponent::setLoaded(const LocalTrack* a, const LocalTrack* b) {
@@ -628,6 +676,10 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
         g.drawText(value, left, 0, right - left - 10, h, juce::Justification::centredLeft);
     };
     int left = c.title;
+    if (row.when.isNotEmpty()) {
+        text(row.when, left, left + 60, theme::dimText, theme::body(14.0f));
+        left += 52;
+    }
     for (size_t d = 0; d < 2; ++d) {
         if (track == nullptr || loaded_[d] != track->file) continue;
         const juce::Rectangle<int> badge(left, (h - 17) / 2, 17, 17);
@@ -638,7 +690,9 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
         g.drawText(d == 0 ? "A" : "B", badge, juce::Justification::centred);
         left += 23;
     }
-    text(row.track.title, left, c.artist, track != nullptr || current_ == local ? theme::text : theme::dimText, theme::strong(14.0f));
+    // Lo que ya ha sonado hoy queda apagado, para no repetir.
+    const bool played = track != nullptr && row.when.isEmpty() && history_ != nullptr && history_->playedNow(track->file);
+    text(row.track.title, left, c.artist, (track != nullptr || current_ == local) && !played ? theme::text : theme::dimText, theme::strong(14.0f));
     text(row.track.artist, c.artist, c.status, theme::dimText, theme::body(14.0f));
     if (current_ != local && library_ != nullptr) {
         const bool found = level == vynl::MatchLevel::exact, maybe = level == vynl::MatchLevel::probable;
@@ -646,7 +700,8 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
              found ? theme::play : maybe ? theme::cue : theme::dimText, theme::body(13.0f));
     }
     if (track != nullptr) {
-        text(track->bpm > 0.0 ? juce::String(track->bpm, 1) : juce::String(), c.bpm, c.key, theme::text, theme::body(14.0f));
+        const double bpm = bpmOf(*track);
+        text(bpm > 0.0 ? juce::String(bpm, 1) : juce::String(), c.bpm, c.key, theme::text, theme::body(14.0f));
         text(juce::String(vynl::camelot(track->key)), c.key, c.time, theme::text, theme::body(14.0f));
         if (c.genre < c.end) text(track->genre, c.genre, c.end, theme::dimText, theme::body(13.0f));
     }

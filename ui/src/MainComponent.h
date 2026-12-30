@@ -5,6 +5,7 @@
 #include "DeckComponent.h"
 #include "FxComponent.h"
 #include "HerculesMp3e2.h"
+#include "History.h"
 #include "MixerComponent.h"
 #include "Recorder.h"
 #include "SettingsComponent.h"
@@ -45,6 +46,7 @@ private:
     void turn(const Binding& binding, float position);
     bool lit(const Binding& binding) const;
     void updateLights();
+    void updateHistory();
     void showSettings(bool on);
     void updateRouting();
     void chooseOutputs();
@@ -61,6 +63,16 @@ private:
     vynl::Engine engine_;
     TrackLoader loader_;
     CueStore cues_;
+    GridStore grids_;
+    History history_;
+    struct Heard { // lo que lleva sonando cada canción puesta
+        const void* track = nullptr;
+        juce::Time since;
+        double seconds = 0.0;
+        bool noted = false;
+    };
+    std::array<Heard, 2> heard_;
+    juce::uint32 heardTime_ = 0;
     juce::AudioDeviceManager devices_;
     StemService stems_;
     juce::OwnedArray<DeckComponent> decks_;

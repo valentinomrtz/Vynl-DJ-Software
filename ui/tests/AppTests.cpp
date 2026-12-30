@@ -8,6 +8,7 @@ void check(bool ok, const char* what) {
     std::cout << (ok ? "  bien   " : "  FALLA  ") << what << std::endl;
     failures += !ok;
 }
+juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 void run(int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil(ms); }
 
 template <typename Type>
@@ -49,6 +50,26 @@ void testRecorder(const juce::File& folder) {
     recorder.start(folder, 44100.0);
     recorder.stop();
     check(recorder.file() != first && first.existsAsFile(), "grabar: nunca pisa otra grabación");
+}
+
+void testHistory(const juce::File& folder) {
+    const auto place = folder.getChildFile("historial-prueba");
+    const juce::Time night(2026, 11, 30, 22, 41, 5);
+    {
+        History history(place);
+        const juce::File song(folder.getChildFile("uno.mp3"));
+        check(history.sessions().empty() && !place.exists(), "historial: sin canciones no crea nada");
+        history.add({night, 1, utf8("Canción\trara"), "Artista", 128.5, "8A", song});
+        history.add({night + juce::RelativeTime::minutes(4), 0, "Otra", "", 0.0, "", folder.getChildFile("dos.mp3")});
+        check(history.playedNow(song) && !history.playedNow(folder), "historial: sabe lo que ya ha sonado");
+    }
+    History again(place);
+    check(again.sessions().size() == 1 && again.sessions()[0].entries.size() == 2, "historial: se recupera");
+    const auto& e = again.sessions()[0].entries[0];
+    check(e.time == night && e.deck == 1 && e.title == utf8("Canción rara") && std::abs(e.bpm - 128.5) < 1e-9 && e.file.getFileName() == "uno.mp3", "historial: con todos los datos");
+    check(!again.playedNow(e.file), "historial: otra sesión empieza de cero");
+    again.add({night + juce::RelativeTime::hours(24), 0, "Tercera", "", 0.0, "", folder.getChildFile("tres.mp3")});
+    check(again.sessions().size() == 2 && again.sessions()[0].entries.size() == 1, "historial: la nueva va primero");
 }
 
 void testApp(const juce::File& folder, const juce::StringArray& arguments) {
@@ -227,6 +248,53 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
                 check(jumped > 0.0 && std::abs(deck->state().position - before) < 0.01, "pads: saltar golpes y volver");
                 snap(app, "pads-salto.png");
             }
+            if (arguments.size() > 1) {
+                auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+                auto* other = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play B")->getParentComponent());
+                for (const char* shorter : {"Bucle de 1/2 A", "Bucle de 1/4 A"}) {
+                    auto* cell = find<Cell>(app, shorter);
+                    check(cell->isVisible(), "bucles: los cortos están a la vista");
+                    click(shorter);
+                    check(cell->getToggleState(), "bucles: se ponen");
+                }
+                find<Cell>(app, utf8("Bucles más cortos A"))->onClick();
+                check(find<Cell>(app, "Bucle de 1/8 A")->isVisible(), "bucles: la flecha enseña más cortos");
+                deck->loop(1.0 / 32.0);
+                frames(3);
+                check(deck->loops(1.0 / 32.0) && find<Cell>(app, "Bucle de 1/32 A")->isVisible(), "bucles: el puesto siempre se ve");
+                deck->loop(1.0 / 32.0);
+                frames(3);
+
+                find<HeaderTap>(app, "Cambiar el tono A")->onClick();
+                hold("Clave Tono + A", true);
+                hold("Clave Tono + A", true);
+                check(deck->keyShift() == 2 && deck->keyNow() == vynl::transpose(deck->track()->key, 2), "tono: sube dos semitonos");
+                snap(app, "tono.png");
+                hold("Clave Igualar A", true);
+                check(vynl::compatible(deck->keyNow(), other->keyNow()), "tono: igualar encaja con el otro deck");
+                hold("Clave Original A", true);
+                check(deck->keyShift() == 0, "tono: original");
+
+                find<HeaderTap>(app, "Corregir la rejilla A")->onClick();
+                const double bpm = deck->track()->bpm;
+                hold("Rejilla BPM + A", true);
+                hold("Rejilla BPM + A", false);
+                check(std::abs(deck->track()->bpm - bpm - 0.01) < 1.0e-6, "rejilla: BPM");
+                deck->skip(1.0);
+                frames(3);
+                hold(juce::String::fromUTF8("Rejilla 1 aquí A"), true);
+                hold(juce::String::fromUTF8("Rejilla 1 aquí A"), false);
+                const auto saved = GridStore(settings.getFile().getSiblingFile("rejillas.json")).find(deck->track()->file);
+                check(saved && std::abs(saved->bpm - deck->track()->bpm) < 1.0e-6, "rejilla: se guarda");
+                find<Cell>(app, "Rejilla Mover + A")->onHold(true);
+                frames(40);
+                hold("Rejilla Mover + A", false);
+                const auto moved = GridStore(settings.getFile().getSiblingFile("rejillas.json")).find(deck->track()->file);
+                check(moved->firstMs > saved->firstMs + 3.0, "rejilla: mantener repite");
+                snap(app, "rejilla.png");
+                hold("Rejilla Original A", true);
+                check(deck->track()->bpm == bpm && !GridStore(settings.getFile().getSiblingFile("rejillas.json")).find(deck->track()->file), "rejilla: volver a la original");
+            }
             click("Pads ROLL A");
             app.setSize(1000, 600);
             frames(2);
@@ -333,6 +401,7 @@ void testAudio(const juce::File& folder, const juce::StringArray& arguments) {
     juce::PropertiesFile settings(folder.getChildFile("Audio.settings"), juce::PropertiesFile::Options());
     settings.setValue("gpu", false);
     settings.setValue("recordings", folder.getChildFile("rec").getFullPathName());
+    settings.setValue("historySeconds", 1.0);
     theme::Look look;
     theme::apply("acido", look);
     juce::LookAndFeel::setDefaultLookAndFeel(&look);
@@ -354,6 +423,29 @@ void testAudio(const juce::File& folder, const juce::StringArray& arguments) {
         frames(20);
         press("Sync B");
         press("Play B");
+        { // TAP: tocando mal a propósito, la rejilla acaba donde la de Traktor
+            auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play B")->getParentComponent());
+            const double wanted = deck->track()->bpm;
+            deck->skip(60.0);
+            frames(10);
+            find<HeaderTap>(app, "Corregir la rejilla B")->onClick();
+            const double start = juce::Time::getMillisecondCounterHiRes(), beat = 60000.0 / deck->bpmNow() * 1.004;
+            for (int i = 0; i < 12; ++i) {
+                while (juce::Time::getMillisecondCounterHiRes() < start + i * beat + (i % 3) * 12.0) { run(1); app.refresh(); }
+                find<Cell>(app, "Rejilla TAP B")->onHold(true);
+                find<Cell>(app, "Rejilla TAP B")->onHold(false);
+            }
+            std::cout << "  TAP: " << deck->track()->bpm << ", Traktor: " << wanted << std::endl;
+            check(std::abs(deck->track()->bpm - wanted) < 0.05, "audio: TAP afina con los golpes");
+            find<Cell>(app, "Rejilla Original B")->onHold(true);
+            find<Cell>(app, "Pads CUES B")->onClick();
+        }
+        { // historial
+            const History history(settings.getFile().getSiblingFile("historial"));
+            check(!history.sessions().empty() && !history.sessions().front().entries.front().title.isEmpty(), "audio: el historial apunta lo que suena");
+            auto* folders = find<juce::ListBox>(app, "Carpetas")->getListBoxModel();
+            check(folders->getNameForRow(1) == "Historial", "audio: el historial sale en la biblioteca");
+        }
         { // scratch con los mensajes de la Hercules
             auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
             const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
@@ -477,6 +569,7 @@ int main(int argc, char** argv) {
     const auto folder = temporary.getFile();
     folder.createDirectory();
     testRecorder(folder);
+    testHistory(folder);
     testApp(folder, arguments);
     if (arguments.size() > 2 && juce::SystemStats::getEnvironmentVariable("VYNL_PRUEBA_AUDIO", {}).isNotEmpty()) testAudio(folder, arguments);
     if (const auto tools = juce::SystemStats::getEnvironmentVariable("VYNL_PRUEBA_STEMS", {}); arguments.size() > 2 && tools.isNotEmpty()) testStems(folder, arguments, tools);

@@ -26,14 +26,14 @@ target_link_libraries(vynl_app
 
 set(VYNL_SERVICES src/services/OAuthSession.cpp src/services/SecretStore.cpp src/services/Spotify.cpp
   src/services/SoundCloud.cpp src/services/TraktorCollection.cpp)
-target_sources(vynl_app PRIVATE ${VYNL_SERVICES} src/SourcesComponent.cpp)
+target_sources(vynl_app PRIVATE ${VYNL_SERVICES} src/SourcesComponent.cpp src/History.cpp)
 target_link_libraries(vynl_app PRIVATE vynl_core vynl_data juce::juce_cryptography $<$<PLATFORM_ID:Windows>:crypt32>)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(VYNL_BUILD_TESTS AND Python3_FOUND)
   juce_add_console_app(vynl_service_tests)
   target_sources(vynl_service_tests PRIVATE tests/ServiceTests.cpp tests/PanelTests.cpp
-    src/SourcesComponent.cpp src/Theme.cpp src/Controls.cpp src/TrackLoader.cpp ${VYNL_SERVICES})
+    src/SourcesComponent.cpp src/History.cpp src/Theme.cpp src/Controls.cpp src/TrackLoader.cpp ${VYNL_SERVICES})
   target_compile_definitions(vynl_service_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_MP3AUDIOFORMAT=1)
   if(MSVC)
@@ -47,7 +47,7 @@ if(VYNL_BUILD_TESTS AND Python3_FOUND)
   target_sources(vynl_app_tests PRIVATE tests/AppTests.cpp src/MainComponent.cpp src/DeckComponent.cpp
     src/WaveformViews.cpp src/TrackLoader.cpp src/Theme.cpp src/Controls.cpp src/MixerComponent.cpp
     src/FxComponent.cpp src/Recorder.cpp src/HerculesMp3e2.cpp src/ControllerMap.cpp src/ControllerDiagram.cpp
-  src/SettingsComponent.cpp src/StemService.cpp src/SourcesComponent.cpp ${VYNL_SERVICES})
+  src/SettingsComponent.cpp src/StemService.cpp src/SourcesComponent.cpp src/History.cpp ${VYNL_SERVICES})
   target_compile_definitions(vynl_app_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_MP3AUDIOFORMAT=1)
   if(MSVC)
