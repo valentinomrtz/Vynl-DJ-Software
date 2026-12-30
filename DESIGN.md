@@ -52,8 +52,24 @@ marino, tarjetas sueltas, texto pequeño en mayúsculas con mucho espaciado, y e
 
 - Sobre rellenos de color, el texto es negro.
 - La guía pedía magenta para el deck B. Azul con magenta es la combinación más vista en
-  plantillas de este estilo; el amarillo se separa mejor del azul. La alternativa está en la
-  captura 6 y en `prototipo.html?b=magenta`.
+  plantillas de este estilo; el amarillo se separa mejor del azul. Magenta es uno de los perfiles.
+
+### Perfiles
+
+La tabla describe el perfil Ácido, el inicial. Todos están en `ui/themes/perfiles.json`, que usan la
+aplicación y el prototipo (`prototipo.html?perfil=cabina`).
+
+| Perfil | Deck A / B | Para qué |
+|---|---|---|
+| Ácido | Azul / amarillo | Inicial |
+| Magenta | Azul / magenta | Los colores de la guía |
+| Cabina roja | Rojo / ámbar | De noche, sin azules |
+| Cromo | Blanco / azul claro | Casi monocromo |
+| Alto contraste | Azul claro / amarillo | Mucha luz |
+
+El prototipo permite además un perfil personalizado; la aplicación todavía no.
+`tests/comprobar_perfiles.py` exige contraste mínimo, decks distinguibles y que la copia del
+prototipo sea idéntica.
 
 ## Tipografía
 

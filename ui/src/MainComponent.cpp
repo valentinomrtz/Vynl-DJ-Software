@@ -5,9 +5,12 @@
 namespace {
 constexpr int kDecks = 1; // fase 1; el motor admite más
 constexpr auto kDeviceKey = "audioDevice";
+constexpr auto kProfileKey = "colourProfile";
 }
 
-MainComponent::MainComponent(juce::PropertiesFile& settings) : settings_(settings), engine_(kDecks) {
+MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
+    : settings_(settings), look_(look), engine_(kDecks), sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
+               traktor::findCollection()) {
     for (int i = 0; i < kDecks; ++i)
         addAndMakeVisible(decks_.add(new DeckComponent(engine_, loader_, i)));
 
@@ -36,11 +39,22 @@ MainComponent::MainComponent(juce::PropertiesFile& settings) : settings_(setting
     audio_.onClick = [this] { showAudioSettings(); };
     split_.setWantsKeyboardFocus(false);
     audio_.setWantsKeyboardFocus(false);
-    for (auto* c : std::initializer_list<juce::Component*>{&deviceText_, &split_, &audio_})
+    for (auto* c : std::initializer_list<juce::Component*>{&deviceText_, &split_, &audio_, &profile_, &sources_})
         addAndMakeVisible(c);
 
+    sources_.onLoad = [this](const juce::File& file) { loadFile(file); };
+    const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
+    for (int i = 0; i < static_cast<int>(theme::profiles().size()); ++i) {
+        const auto& profile = theme::profiles()[static_cast<size_t>(i)];
+        profile_.addItem(profile.name, i + 1);
+        if (profile.id == active) profile_.setSelectedId(i + 1, juce::dontSendNotification);
+    }
+    profile_.setTitle("Perfil de color");
+    profile_.setWantsKeyboardFocus(false);
+    profile_.onChange = [this] { chooseProfile(profile_.getSelectedItemIndex()); };
+
     setWantsKeyboardFocus(true);
-    setSize(1100, 640);
+    setSize(1280, 800);
 
     deviceText_.setText("Abriendo la salida de audio...", juce::dontSendNotification);
     updateRouting();
@@ -49,6 +63,16 @@ MainComponent::MainComponent(juce::PropertiesFile& settings) : settings_(setting
         if (safe != nullptr) safe->openAudio();
     });
     vblank_ = juce::VBlankAttachment(this, [this] { refresh(); });
+}
+
+void MainComponent::chooseProfile(int index) {
+    if (index < 0) return;
+    settings_.setValue(kProfileKey, theme::apply(theme::profiles()[static_cast<size_t>(index)].id, look_));
+    if (auto* window = getTopLevelComponent()) {
+        window->sendLookAndFeelChange();
+        window->repaint();
+    }
+    timerCallback(); // color del texto de la tarjeta
 }
 
 void MainComponent::openAudio() {
@@ -191,6 +215,8 @@ void MainComponent::resized() {
     auto mixer = area.removeFromBottom(76).reduced(12, 8);
     audio_.setBounds(mixer.removeFromRight(110));
     mixer.removeFromRight(10);
+    profile_.setBounds(mixer.removeFromRight(150));
+    mixer.removeFromRight(10);
     split_.setBounds(mixer.removeFromRight(230));
     const int width = mixer.getWidth() / 3;
     for (auto [slider, label] : {std::pair{&master_, &masterText_}, std::pair{&cueGain_, &cueGainText_},
@@ -200,6 +226,7 @@ void MainComponent::resized() {
         slider->setBounds(column);
     }
 
+    sources_.setBounds(area.removeFromBottom(area.getHeight() * 52 / 100));
     const int height = area.getHeight() / decks_.size();
     for (auto* deck : decks_) deck->setBounds(area.removeFromTop(height));
 }

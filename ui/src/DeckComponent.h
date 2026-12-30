@@ -25,6 +25,7 @@ public:
 
     void resized() override;
     void paint(juce::Graphics& g) override;
+    void lookAndFeelChanged() override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override { return files.size() == 1; }
     void filesDropped(const juce::StringArray& files, int, int) override { loadFile(files[0]); }
 
@@ -49,6 +50,7 @@ private:
     bool releasePending_ = false;
     float meter_ = 0.0f;
     bool loading_ = false;
+    bool statusIsError_ = false;
 
     juce::Label title_, time_, status_, tempoText_, volumeText_;
     WaveformView detail_{WaveformView::Mode::detail};

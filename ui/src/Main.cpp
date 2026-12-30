@@ -15,15 +15,10 @@ public:
         options.osxLibrarySubFolder = "Application Support";
         settings_ = std::make_unique<juce::PropertiesFile>(options);
 
-        look_.setColour(juce::TextButton::buttonColourId, theme::control);
-        look_.setColour(juce::TextButton::textColourOffId, theme::text);
-        look_.setColour(juce::Label::textColourId, theme::text);
-        look_.setColour(juce::Slider::thumbColourId, theme::text);
-        look_.setColour(juce::Slider::trackColourId, theme::wave);
-        look_.setColour(juce::Slider::backgroundColourId, theme::control);
+        theme::apply(settings_->getValue("colourProfile"), look_);
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
 
-        window_ = std::make_unique<Window>(*settings_);
+        window_ = std::make_unique<Window>(*settings_, look_);
         // "VYNL.exe archivo.mp3" lo deja cargado, sin reproducir.
         const auto arguments = getCommandLineParameterArray();
         if (!arguments.isEmpty())
@@ -41,12 +36,12 @@ public:
 private:
     class Window : public juce::DocumentWindow {
     public:
-        explicit Window(juce::PropertiesFile& settings)
+        explicit Window(juce::PropertiesFile& settings, theme::Look& look)
             : DocumentWindow("VYNL", theme::background, allButtons) {
             setUsingNativeTitleBar(true);
-            setContentOwned(new MainComponent(settings), true);
+            setContentOwned(new MainComponent(settings, look), true);
             setResizable(true, true);
-            setResizeLimits(900, 520, 4000, 3000);
+            setResizeLimits(1000, 720, 4000, 3000);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
         }
@@ -54,7 +49,7 @@ private:
         void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
 
-    juce::LookAndFeel_V4 look_;
+    theme::Look look_;
     std::unique_ptr<juce::PropertiesFile> settings_;
     std::unique_ptr<Window> window_;
 };

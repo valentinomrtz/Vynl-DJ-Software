@@ -13,6 +13,7 @@ include(FetchContent)
 
 enable_testing()
 add_subdirectory(engine)
+add_subdirectory(core)
 if(VYNL_BUILD_TOOLS)
   add_subdirectory(tools)
 endif()

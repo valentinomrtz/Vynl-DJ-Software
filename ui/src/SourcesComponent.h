@@ -1,0 +1,84 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "services/RemoteSource.h"
+#include "services/TraktorCollection.h"
+#include "vynl/Matching.h"
+
+// Navegador de música: biblioteca local, Spotify y SoundCloud.
+// De los servicios solo se muestran datos; lo que se carga es siempre el archivo local
+// equivalente (docs/fuentes-streaming.md). Nada de lo que devuelven se guarda en disco.
+class SourcesComponent : public juce::Component {
+public:
+    using Services = std::array<std::unique_ptr<RemoteSource>, 2>; // Spotify y SoundCloud
+    SourcesComponent(Services services, const juce::File& traktorCollection);
+    ~SourcesComponent() override;
+
+    std::function<void(const juce::File&)> onLoad;
+
+    void resized() override;
+    void paint(juce::Graphics& g) override;
+    void lookAndFeelChanged() override;
+
+private:
+    struct Library {
+        LocalCollection collection;
+        std::vector<std::string> searchable;
+        std::unique_ptr<vynl::LocalMatcher> matcher;
+    };
+    struct Row {
+        RemoteTrack track;
+        vynl::Match match; // match.index apunta a la biblioteca local
+    };
+    struct List : juce::ListBoxModel {
+        std::function<int()> count;
+        std::function<void(int, juce::Graphics&, int, int, bool)> draw;
+        std::function<juce::String(int)> name;
+        std::function<void(int)> selected, activated;
+        int getNumRows() override { return count(); }
+        void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool on) override { draw(row, g, w, h, on); }
+        juce::String getNameForRow(int row) override { return name(row); }
+        void selectedRowsChanged(int row) override { selected(row); }
+        void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { activated(row); }
+        void returnKeyPressed(int row) override { activated(row); }
+    };
+    enum Source { local, spotify, soundcloud };
+
+    RemoteSource& remote() { return *services_[current_ == soundcloud ? 1u : 0u]; }
+    void loadLibrary(const juce::File& file);
+    void select(Source source);
+    void showConnected();
+    void connect();
+    void disconnect();
+    void openPlaylist(int index);
+    void search();
+    void filterLocal();
+    void setRows(std::vector<RemoteTrack> tracks);
+    void matchRows();
+    void loadRow(int row);
+    void updateButtons();
+    void status(const juce::String& text, bool isError = false);
+
+    // Ejecuta work en el hilo de red y entrega el resultado a done en el de la interfaz.
+    // Una petición nueva cancela la anterior y descarta lo que devuelva.
+    template <typename Work, typename Done>
+    void fetch(Work work, Done done);
+
+    Services services_;
+    std::shared_ptr<const Library> library_;
+    Source current_ = local;
+    std::vector<RemotePlaylist> playlists_;
+    std::vector<Row> rows_;
+    int request_ = 0;
+    bool busy_ = false;
+    std::shared_ptr<std::atomic<bool>> cancelLogin_;
+
+    List playlistModel_, trackModel_;
+    juce::TextButton tabs_[3], load_, open_, connect_, disconnect_, portal_, copy_;
+    juce::ListBox playlistBox_, trackBox_;
+    juce::TextEditor search_, clientId_, clientSecret_;
+    juce::Label status_, help_, redirect_;
+
+    // Al final: se destruyen primero y esperan a su trabajo en curso.
+    juce::ThreadPool diskPool_{juce::ThreadPoolOptions{}.withThreadName("Biblioteca").withNumberOfThreads(1)};
+    juce::ThreadPool netPool_{juce::ThreadPoolOptions{}.withThreadName("Servicios").withNumberOfThreads(1)};
+};

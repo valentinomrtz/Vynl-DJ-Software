@@ -1,0 +1,23 @@
+[
+ {"id":"acido","nombre":"Ácido","nota":"Azul eléctrico y amarillo ácido",
+  "k":"#000000","ch":"#141414","ch2":"#1b1b1b","ch3":"#262626","hi":"#333333","t":"#e9e9e6","t2":"#9b9b97","t3":"#6d6d6a",
+  "a":"#1f8fff","a0":"#0057b8","a2":"#dcecff","b":"#d4f500","b0":"#768a00","b2":"#fdffe8","cue":"#ff7a1a","go":"#22c55e","al":"#ff3b30",
+  "termica":["#181826","#4a165c","#c4203c","#ff7a1a","#ffe046","#fffff0"]},
+ {"id":"magenta","nombre":"Magenta","nota":"Los colores de tu guía",
+  "k":"#000000","ch":"#131316","ch2":"#1a1a1e","ch3":"#26262b","hi":"#34343a","t":"#e8e9ee","t2":"#9a9ba4","t3":"#6c6d76",
+  "a":"#1f8fff","a0":"#0057b8","a2":"#dcecff","b":"#ff3d90","b0":"#a3124f","b2":"#ffe6f0","cue":"#ffa21a","go":"#22c55e","al":"#ff4a38",
+  "termica":["#14182e","#3b1a78","#a3127a","#ff3d6e","#ffb35c","#fff6e6"]},
+ {"id":"cabina","nombre":"Cabina roja","nota":"Sin azules, para no deslumbrarte de noche",
+  "k":"#000000","ch":"#150e0b","ch2":"#1d1310","ch3":"#2b1c17","hi":"#3a261f","t":"#ffc79a","t2":"#b98562","t3":"#7d5a43",
+  "a":"#ff5436","a0":"#96220f","a2":"#ffc4a8","b":"#ffb000","b0":"#8a5a00","b2":"#ffe6b0","cue":"#ff9a6b","go":"#c8c03a","al":"#ff2a2a",
+  "cues":["#ff7a3d","#ffc845","#d9d04a","#ff5c5c","#c98a4a","#ffa98a","#e0402a","#d8b48c"],
+  "termica":["#1c0d08","#4d1408","#9c260e","#e8501c","#ffa030","#ffdf9e"]},
+ {"id":"cromo","nombre":"Cromo","nota":"Casi monocromo, con un solo acento",
+  "k":"#000000","ch":"#16181a","ch2":"#1e2123","ch3":"#2a2e31","hi":"#393e42","t":"#eef1f3","t2":"#a0a8ad","t3":"#6f777c",
+  "a":"#e4eaee","a0":"#6d7980","a2":"#ffffff","b":"#53b4e8","b0":"#1f6288","b2":"#e0f4ff","cue":"#ff8a3d","go":"#4cc38a","al":"#ff4d42",
+  "termica":["#1b1f22","#3d464c","#6d7980","#a5b0b7","#dce3e7","#ffffff"]},
+ {"id":"contraste","nombre":"Alto contraste","nota":"Máxima lectura con mucha luz",
+  "k":"#5c5c5c","ch":"#000000","ch2":"#0a0a0a","ch3":"#242424","hi":"#3d3d3d","t":"#ffffff","t2":"#d0d0d0","t3":"#a0a0a0",
+  "a":"#4db5ff","a0":"#1878c8","a2":"#ffffff","b":"#ffe600","b0":"#a89400","b2":"#ffffff","cue":"#ff9b3d","go":"#3ddc7a","al":"#ff5a4d",
+  "termica":["#202020","#5a2a8a","#e0284a","#ff8c1a","#ffe046","#ffffff"]}
+]

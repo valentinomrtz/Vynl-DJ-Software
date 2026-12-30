@@ -296,6 +296,16 @@ La restricción se aplica al **bus de grabación**, no solo al botón.
 
 Se bloquea por track **cargado**, no por fader abierto: así no se cuela por crossfader, colas de efectos o PFL. La alternativa de silenciar solo ese deck en la grabación es más compleja y produce archivos poco útiles; no se recomienda en el MVP.
 
+### 6.9 Qué está hecho
+
+- Login con PKCE, listas, «me gusta» y emparejado con archivos locales para los dos servicios;
+  búsqueda en SoundCloud. Código en `ui/src/services/` y `core/`.
+- Probado contra un servidor de imitación (`ui/tests/servidor_falso.py`). **Nunca con cuentas reales.**
+- SoundCloud usa `http://127.0.0.1:8917/callback`. Su guía recomienda un esquema propio
+  **[sin verificar que acepte esta dirección]**; si no, habrá que registrar `vynl://`.
+- No hay audio de ningún servicio en los decks.
+- En Linux no hay almacén seguro todavía: la sesión se pierde al cerrar.
+
 ## 7. Decisiones para Valentino
 
 **D1. ¿Uso personal o publicar/vender VYNL?** Condiciona todo lo demás.

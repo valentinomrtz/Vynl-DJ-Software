@@ -1,13 +1,15 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "DeckComponent.h"
+#include "SourcesComponent.h"
+#include "Theme.h"
 
 class MainComponent : public juce::Component,
                       private juce::AudioIODeviceCallback,
                       private juce::ChangeListener,
                       private juce::Timer {
 public:
-    explicit MainComponent(juce::PropertiesFile& settings);
+    explicit MainComponent(juce::PropertiesFile& settings, theme::Look& look);
     ~MainComponent() override;
 
     void loadFile(const juce::File& file) { decks_.getFirst()->loadFile(file); }
@@ -31,7 +33,10 @@ private:
     void chooseOutputs();
     void refresh();
 
+    void chooseProfile(int index);
+
     juce::PropertiesFile& settings_;
+    theme::Look& look_;
     vynl::Engine engine_;
     TrackLoader loader_;
     juce::AudioDeviceManager devices_;
@@ -41,6 +46,8 @@ private:
     juce::Slider master_, cueMix_, cueGain_;
     juce::ToggleButton split_;
     juce::TextButton audio_;
+    juce::ComboBox profile_;
+    SourcesComponent sources_;
     juce::String deviceError_;
     juce::String deviceId_; // tipo y nombre del último dispositivo abierto
     juce::Component::SafePointer<juce::DialogWindow> audioDialog_;

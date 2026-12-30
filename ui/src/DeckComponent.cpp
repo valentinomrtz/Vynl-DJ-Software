@@ -32,9 +32,6 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, int deck
     play_.setButtonText("Play");
     cue_.setButtonText("Cue");
     pfl_.setButtonText("Auriculares");
-    play_.setColour(juce::TextButton::buttonOnColourId, theme::play);
-    pfl_.setColour(juce::TextButton::buttonOnColourId, theme::wave);
-    cue_.setColour(juce::TextButton::textColourOffId, theme::cue);
     pfl_.setClickingTogglesState(true);
 
     tempo_.setSliderStyle(juce::Slider::LinearVertical);
@@ -65,9 +62,18 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, int deck
     for (auto* c : std::initializer_list<juce::Component*>{&title_, &time_, &status_, &tempoText_,
              &volumeText_, &detail_, &overview_, &load_, &play_, &pfl_, &cue_, &tempo_, &volume_})
         addAndMakeVisible(c);
+    lookAndFeelChanged();
+}
+
+void DeckComponent::lookAndFeelChanged() {
+    play_.setColour(juce::TextButton::buttonOnColourId, theme::play);
+    pfl_.setColour(juce::TextButton::buttonOnColourId, theme::wave);
+    cue_.setColour(juce::TextButton::textColourOffId, theme::cue);
+    showStatus(status_.getText(), statusIsError_);
 }
 
 void DeckComponent::showStatus(const juce::String& text, bool isError) {
+    statusIsError_ = isError;
     status_.setText(text, juce::dontSendNotification);
     status_.setColour(juce::Label::textColourId, isError ? theme::error : theme::dimText);
 }

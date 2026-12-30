@@ -1,0 +1,52 @@
+#include "vynl/Matching.h"
+#include <catch2/catch_test_macros.hpp>
+
+using namespace vynl;
+
+static MatchLevel level(TrackInfo wanted, TrackInfo local) {
+    return LocalMatcher({std::move(local)}).find(wanted).level;
+}
+
+TEST_CASE("Simplificar texto") {
+    CHECK(simplify("  Rosalía — MALAMENTE (Cap.1) ") == "rosalia malamente cap 1");
+    CHECK(simplify("Don\u2019t Stop") == "dont stop");
+    CHECK(simplify("Bj\u00F6rk \u00D1u \u0141\u00F3d\u017A") == "bjork nu lodz");
+    CHECK(simplify("Кино") == "Кино");
+    CHECK(simplify("roto\xC3") == "roto");
+    CHECK(simplify("").empty());
+}
+
+TEST_CASE("Coincidencias exactas") {
+    CHECK(level({"Marea baja", "Costa Norte", 240}, {"MAREA BAJA", "costa norte", 242}) == MatchLevel::exact);
+    CHECK(level({"Marea baja", "Costa Norte", 240}, {"Marea baja (Original Mix)", "Costa Norte", 240}) == MatchLevel::exact);
+    CHECK(level({"Marea baja - Remastered 2011", "Costa Norte", 240}, {"Marea baja", "Costa Norte", 0}) == MatchLevel::exact);
+    CHECK(level({"Relé (Vera Lux Remix)", "Polígono", 380}, {"Rele - Vera Lux Remix", "Poligono", 381}) == MatchLevel::exact);
+    CHECK(level({"Relé", "Polígono, Ana", 200}, {"Relé (feat. Ana)", "Polígono", 200}) == MatchLevel::exact);
+}
+
+TEST_CASE("Archivos con el artista en el titulo") {
+    CHECK(level({"BAE", "DJ HEARTSTRING", 232}, {"BAE - DJ HEARTSTRING", "", 233}) == MatchLevel::exact);
+    CHECK(level({"BAE", "Otro Grupo", 232}, {"BAE - DJ HEARTSTRING", "", 233}) == MatchLevel::none);
+}
+
+TEST_CASE("Otra version no se da por buena") {
+    CHECK(level({"Relé", "Polígono", 200}, {"Relé (Vera Lux Remix)", "Polígono", 200}) == MatchLevel::probable);
+    CHECK(level({"Relé", "Polígono", 200}, {"Relé (Extended Mix)", "Polígono", 390}) == MatchLevel::probable);
+    CHECK(level({"Relé", "Polígono", 200}, {"Relé", "Polígono", 390}) == MatchLevel::probable);
+}
+
+TEST_CASE("Canciones distintas") {
+    CHECK(level({"Relé", "Polígono", 200}, {"Relé", "Costa Norte", 200}) == MatchLevel::none);
+    CHECK(level({"Relé", "Polígono", 200}, {"Subsuelo", "Polígono", 200}) == MatchLevel::none);
+    CHECK(level({"", "", 0}, {"Relé", "Polígono", 200}) == MatchLevel::none);
+    CHECK(LocalMatcher({}).find({"Relé", "Polígono", 200}).index == -1);
+}
+
+TEST_CASE("Entre varias gana la version correcta") {
+    const LocalMatcher matcher({{"Relé (Extended Mix)", "Polígono", 390},
+                                {"Relé (Vera Lux Remix)", "Polígono", 380},
+                                {"Relé", "Polígono", 201}});
+    CHECK(matcher.find({"Relé", "Polígono", 200}).index == 2);
+    CHECK(matcher.find({"Relé - Vera Lux Remix", "Polígono", 380}).index == 1);
+    CHECK(matcher.find({"Relé - Extended Mix", "Polígono", 390}).level == MatchLevel::exact);
+}

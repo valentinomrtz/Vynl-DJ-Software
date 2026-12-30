@@ -7,7 +7,7 @@ constexpr int kDetailFrames = 128;
 constexpr int kOverviewPoints = 2000;
 // El track se guarda entero en memoria: una hora a 44,1 kHz ocupa ya unos 1,3 GB.
 constexpr double kMaxSeconds = 60.0 * 60.0;
-constexpr int kReadBlock = 1 << 16;
+constexpr int kReadBlock = 1152; // una trama de MP3
 }
 
 TrackLoader::TrackLoader() : pool_(juce::ThreadPoolOptions{}.withThreadName("Carga de tracks")
@@ -59,7 +59,14 @@ LoadResult TrackLoader::decode(const juce::File& file) {
         float* channels[] = {track->left.data() + start, track->right.data() + start};
         juce::AudioBuffer<float> view(channels, 2, count);
         // Un archivo mono se copia a los dos canales.
-        if (!reader->read(&view, 0, count, start, true, true)) return fail("error al leer el audio");
+        if (!reader->read(&view, 0, count, start, true, true)) {
+            // Sin cabecera de duración, JUCE estima la de un MP3 y puede pasarse:
+            // el audio termina en la última trama leída.
+            if (start == 0 || !file.hasFileExtension("mp3")) return fail("error al leer el audio");
+            track->left.resize(static_cast<std::size_t>(start));
+            track->right.resize(static_cast<std::size_t>(start));
+            break;
+        }
         // Un WAV en coma flotante puede traer NaN o infinitos.
         for (auto* channel : channels)
             for (int i = 0; i < count; ++i)
