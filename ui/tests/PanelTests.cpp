@@ -104,6 +104,24 @@ void testPanel(const juce::String& base, const juce::File& folder, const juce::F
         check(loadedDeck == -1, "panel: no carga lo que no está en el disco");
         press(0, 300);
         check(loadedDeck == -1, "panel: tocar la fila no carga nada");
+        // Lo mismo con clics de verdad, que pasan por la ventana y por la lista. Fuera de la pantalla.
+        panel.setTopLeftPosition(-20000, -20000);
+        panel.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+        panel.setVisible(true);
+        const auto click2 = [&](int row, int fromRight) {
+            loadedDeck = -1;
+            const auto at = panel.getLocalPoint(tracks, juce::Point<int>(tracks->getVisibleRowWidth() - fromRight, row * tracks->getRowHeight() + 20)).toFloat();
+            for (const int buttons : {0, static_cast<int>(juce::ModifierKeys::leftButtonModifier), 0}) {
+                panel.getPeer()->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse, at, juce::ModifierKeys(buttons),
+                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation, juce::Time::currentTimeMillis());
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+            }
+            return loadedDeck;
+        };
+        bool allRight = true;
+        for (int i = 0; i < 12; ++i) allRight = click2(i % 2, i % 4 < 2 ? 60 : 20) == (i % 4 < 2 ? 0 : 1) && allRight;
+        check(allRight, "panel: doce clics seguidos en A y B, en filas distintas");
+        panel.removeFromDesktop();
         // Pedir otra lista enseguida no debe mezclar resultados.
         playlists->selectRow(2);
         playlists->selectRow(0);
