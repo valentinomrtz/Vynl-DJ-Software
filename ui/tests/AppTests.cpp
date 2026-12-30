@@ -152,9 +152,36 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             check(find<Cell>(app, "Auriculares B")->getToggleState() != phones, "hercules: auriculares");
             send(0x90, 0x24, 127);
             if (arguments.size() > 1) {
-                send(0x90, 0x29, 127);
-                send(0x90, 0x29, 127);
-                send(0x90, 0x11, 127);
+                const auto press = [&](int note) { send(0x90, note, 127); send(0x90, note, 0); };
+                auto* list = find<juce::ListBox>(app, "Canciones");
+                auto* tree = find<juce::ListBox>(app, "Carpetas");
+                press(0x2A);
+                const int first = list->getSelectedRow();
+                press(0x2A);
+                check(list->getSelectedRow() == first + 1, "hercules: la flecha abajo baja");
+                press(0x29);
+                check(list->getSelectedRow() == first, "hercules: la flecha arriba sube");
+                const int all = tree->getListBoxModel()->getNumRows(), songsBefore = list->getListBoxModel()->getNumRows();
+                press(0x2C); // a las carpetas
+                press(0x2A); // la primera
+                check(tree->getSelectedRow() == 1 && list->getListBoxModel()->getNumRows() < songsBefore, "hercules: la carpeta elegida filtra las canciones");
+                press(0x2B); // la abre
+                check(tree->getListBoxModel()->getNumRows() > all, "hercules: Files abre la carpeta");
+                press(0x2A);
+                check(tree->getSelectedRow() == 2, "hercules: baja a la subcarpeta");
+                snap(app, "hercules-carpetas.png");
+                press(0x2B); // a sus canciones
+                check(tree->getSelectedRow() == 2 && list->getSelectedRow() == 0, "hercules: y de ahí a sus canciones");
+                press(0x2C);
+                press(0x2C); // sube
+                check(tree->getSelectedRow() == 1, "hercules: Carpeta sube un nivel");
+                press(0x2C); // cierra
+                check(tree->getListBoxModel()->getNumRows() == all, "hercules: y la cierra");
+                press(0x2C);
+                check(tree->getSelectedRow() == 0, "hercules: hasta Todas");
+                press(0x2B);
+                press(0x2A);
+                press(0x11);
                 frames(200);
                 auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
                 auto* songs = find<juce::ListBox>(app, "Canciones");
@@ -165,6 +192,51 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
                 const double moved = deck->state().position - before;
                 check(moved > 2000.0 && moved < 2500.0, "hercules: el jog mueve la canción parada");
             }
+        }
+        { // ajustes
+            const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
+            find<Cell>(app, "Abrir ajustes")->onClick();
+            auto& panel = app.settingsPanel();
+            check(panel.isVisible(), "ajustes: se abren");
+            send(0xB0, 0x3B, 100);
+            send(0x90, 0x2D, 127);
+            send(0x90, 0x2D, 0);
+            check(panel.diagram().selected() == 0x2D, "ajustes: pulsar un botón lo elige en el diagrama");
+            send(0x90, 0x2D, 127);
+            send(0x90, 0x2D, 0);
+            frames(2);
+            snap(app, "ajustes-controladora.png");
+            { // el reparto se guarda y se recupera
+                ControllerMap map(settings);
+                map.set(0x2D, 0, {Command::fx11, 0});
+                map.set(0x35, 0, {Command::filter, 1});
+                map.setFeel(Feel::jogMix, 0.4);
+                ControllerMap again(settings);
+                check(again.at(0x2D, 0) == Binding{Command::fx11, 0} && again.at(0x35, 0) == Binding{Command::filter, 1}
+                          && std::abs(again.feel(Feel::jogMix) - 0.4) < 1e-6 && again.changed(0x2D) && !again.changed(0x2E), "ajustes: el reparto se recuerda");
+                again.set(0x2D, 0, {Command::jogSearch, 0});
+                check(!again.changed(0x2D), "ajustes: volver a lo inicial no cuenta como cambio");
+                again.reset();
+                check(ControllerMap(settings).at(0x35, 0) == Binding{Command::high, 0}, "ajustes: restaurar");
+            }
+            for (const auto& control : ControllerDiagram::controls())
+                for (const auto& other : ControllerDiagram::controls())
+                    if (&control != &other && control.area.intersects(other.area)) check(false, ("ajustes: se pisan " + control.name + " y " + other.name).toRawUTF8());
+            find<Cell>(app, "General")->onClick();
+            find<Cell>(app, "Tempo hasta 16 %")->onClick();
+            check(find<Fader>(app, "Tempo A")->getMaximum() == 16.0 && settings.getDoubleValue("tempoRange") == 16.0, "ajustes: recorrido del tempo");
+            snap(app, "ajustes-general.png");
+            find<Cell>(app, "Tempo hasta 10 %")->onClick();
+            find<Cell>(app, "Sonido")->onClick();
+            frames(2);
+            snap(app, "ajustes-sonido.png");
+            find<Cell>(app, "Controladora")->onClick();
+            app.setSize(1000, 600);
+            frames(2);
+            snap(app, "ajustes-1000.png");
+            app.setSize(1280, 800);
+            find<Cell>(app, "Cerrar ajustes")->onClick();
+            check(!panel.isVisible(), "ajustes: se cierran");
         }
         auto* folders = find<juce::ListBox>(app, "Carpetas");
         check(folders != nullptr && folders->isVisible(), "app: hay carpetas");

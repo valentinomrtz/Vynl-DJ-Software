@@ -6,7 +6,7 @@
 
 namespace {
 constexpr std::array<int, 5> kLoopBeats{1, 2, 4, 8, 16};
-constexpr double kTempoRange = 10.0; // en %
+constexpr double kTempoRange = 10.0; // en %, el inicial
 
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 
@@ -75,6 +75,11 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
 
 void DeckComponent::applyTempo() {
     engine_.setTempo(deck_, (1.0 + tempo_.getValue() / 100.0) * (1.0 + heldBend_ + jogBend_));
+}
+
+void DeckComponent::setTempoRange(double percent) {
+    tempo_.setRange(-percent, percent);
+    tempo_.onValueChange(); // si ya no cabía, se queda en el extremo
 }
 
 void DeckComponent::bend(int direction) {
@@ -235,7 +240,7 @@ void DeckComponent::requestStems() {
 }
 
 bool DeckComponent::requireAudio() {
-    if (!audioRunning_) showStatus("Sin salida de audio: elige una en Audio", true);
+    if (!audioRunning_) showStatus("Sin salida de audio: elige una en Ajustes", true);
     return audioRunning_;
 }
 
@@ -257,7 +262,7 @@ void DeckComponent::sync() {
     while (ratio > std::numbers::sqrt2) ratio *= 0.5; // 70 y 140 BPM van a la par
     while (ratio < 1.0 / std::numbers::sqrt2) ratio *= 2.0;
     const double percent = (ratio - 1.0) * 100.0;
-    if (std::abs(percent) > kTempoRange)
+    if (std::abs(percent) > tempo_.getMaximum())
         return showStatus(utf8("Demasiado lejos: haría falta un tempo de ") + juce::String(percent, 1) + " %", true);
     tempo_.setValue(percent, juce::sendNotificationSync);
     if (other_->state().playing) engine_.alignBeats(deck_, other_->deck_);

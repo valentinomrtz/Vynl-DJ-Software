@@ -10,15 +10,9 @@
 // no sabe nada de la interfaz. Todo se entrega en el hilo de mensajes.
 class HerculesMp3e2 : private juce::MidiInputCallback, private juce::AsyncUpdater {
 public:
-    enum class Button { play, cue, sync, keyLock, headphones, load, bendDown, bendUp, back, forward,
-                        pad1, pad2, pad3, pad4, pad5, pad6, pad7, pad8 };
-    enum class Pot { volume, high, mid, low };
-    enum class Global { nextTrack, previousTrack, folder, files, search, shift };
-
-    std::function<void(int deck, Button, bool down)> onButton;
-    std::function<void(Global, bool down)> onGlobal;
-    std::function<void(int deck, Pot, float position)> onPot; // 0 a 1; el centro es exactamente 0.5
-    std::function<void(float position)> onCrossfader;
+    // Botones, por número de nota; mandos con recorrido, por número de mando (docs/controladoras.md).
+    std::function<void(int note, bool down)> onButton;
+    std::function<void(int number, float position)> onKnob; // 0 a 1; el centro es exactamente 0.5
     std::function<void(int deck, int steps)> onJog, onPitch;
     std::function<void(bool connected, const juce::String& error)> onConnection;
 
@@ -28,12 +22,9 @@ public:
     void handle(const juce::MidiMessage& message); // hilo de mensajes
 
     // Solo envía lo que cambia.
-    void light(int deck, Button button, bool on) { light(noteFor(deck, button), on); }
-    void light(Global button, bool on);
+    void light(int note, bool on);
 
 private:
-    static int noteFor(int deck, Button button);
-    void light(int note, bool on);
     void look();
     void close();
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;

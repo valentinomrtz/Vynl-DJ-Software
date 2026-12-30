@@ -10,6 +10,8 @@ public:
     // Para las controladoras; posiciones de 0 a 1.
     void setVolume(int deck, float position) { channels_[static_cast<size_t>(deck)]->volume.setValue(position, juce::sendNotificationSync); }
     void setEq(int deck, vynl::EqBand band, float position);
+    void setGain(int deck, float position) { channels_[static_cast<size_t>(deck)]->trim.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
+    void setFilter(int deck, float position) { channels_[static_cast<size_t>(deck)]->filter.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
     void setCrossfader(float position) { crossfader_.setValue(position, juce::sendNotificationSync); }
     void toggleHeadphones(int deck);
     bool headphones(int deck) const { return channels_[static_cast<size_t>(deck)]->headphones.getToggleState(); }

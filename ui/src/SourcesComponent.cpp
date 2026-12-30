@@ -135,6 +135,7 @@ SourcesComponent::SourcesComponent(Services services, const juce::File& collecti
     status_.setVisible(true);
     lookAndFeelChanged();
     select(local);
+    collectionFile_ = collection;
     loadLibrary(collection, music);
 }
 
@@ -379,9 +380,7 @@ void SourcesComponent::openFolder(int row) {
         if (openFolders_.count(f) == 0) openFolders_.insert(f);
         else if (f == folder_) openFolders_.erase(f);
     }
-    folder_ = f;
-    showFolders();
-    filterLocal();
+    chooseFolder(f);
 }
 
 void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool on) {
@@ -390,6 +389,10 @@ void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool
     const auto* folder = f >= 0 ? &library_->folders[static_cast<size_t>(f)] : nullptr;
     const auto ink = on ? juce::Colours::black : theme::text, dim = on ? juce::Colours::black : theme::dimText;
     g.fillAll(on ? theme::text : theme::background);
+    if (on && marked(true)) {
+        g.setColour(theme::cue);
+        g.fillRect(0, 0, 6, h);
+    }
     const int left = 12 + (folder != nullptr ? folder->depth * 18 : 0);
     if (folder != nullptr && expandable(f)) {
         const float x = static_cast<float>(left) + 4.0f, y = 0.5f * static_cast<float>(h);
@@ -529,10 +532,50 @@ bool step(juce::ListBox& box, int rows) {
 }
 }
 
-void SourcesComponent::moveSelection(int rows) { step(trackBox_, rows); }
+void SourcesComponent::navigate(bool folders) {
+    navigating_ = true;
+    inFolders_ = folders && playlistBox_.isVisible();
+    playlistBox_.repaint();
+    trackBox_.repaint();
+}
 
-void SourcesComponent::moveFolder(int rows) {
-    if (current_ == local) step(playlistBox_, rows);
+void SourcesComponent::moveSelection(int rows) {
+    navigate(inFolders_);
+    if (!inFolders_) step(trackBox_, rows);
+    else if (current_ != local) step(playlistBox_, rows);
+    else if (!visibleFolders_.empty()) {
+        const auto now = std::find(visibleFolders_.begin(), visibleFolders_.end(), folder_) - visibleFolders_.begin();
+        const int last = static_cast<int>(visibleFolders_.size()) - 1;
+        if (const int next = juce::jlimit(0, last, static_cast<int>(now) + rows); visibleFolders_[static_cast<size_t>(next)] != folder_)
+            chooseFolder(visibleFolders_[static_cast<size_t>(next)]);
+    }
+}
+
+void SourcesComponent::folderOut() {
+    if (!inFolders_ || current_ != local) return navigate(true);
+    if (folder_ < 0 || library_ == nullptr) return;
+    if (openFolders_.erase(folder_) != 0) return showFolders();
+    chooseFolder(library_->folders[static_cast<size_t>(folder_)].parent); // -1 = todas
+}
+
+void SourcesComponent::folderIn() {
+    if (inFolders_ && current_ == local && folder_ >= 0 && library_ != nullptr && expandable(folder_) && openFolders_.insert(folder_).second)
+        return showFolders();
+    navigate(false);
+    if (trackBox_.getSelectedRow() < 0) step(trackBox_, 0);
+}
+
+void SourcesComponent::chooseFolder(int folder) {
+    folder_ = folder;
+    showFolders();
+    filterLocal();
+}
+
+void SourcesComponent::setMusic(const juce::File& music) {
+    folder_ = -1;
+    openFolders_.clear();
+    showFolders();
+    loadLibrary(collectionFile_, music);
 }
 
 LocalTrack SourcesComponent::describe(const juce::File& file) const {
@@ -575,6 +618,10 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
     const auto level = row.match.level;
     const auto c = columnsFor(w, current_ != local);
     g.fillAll(on ? theme::control : index % 2 == 0 ? theme::background : theme::cell);
+    if (on && marked(false)) {
+        g.setColour(theme::cue);
+        g.fillRect(0, 0, 6, h);
+    }
     const auto text = [&](const juce::String& value, int left, int right, juce::Colour colour, const juce::Font& font) {
         g.setColour(colour);
         g.setFont(font);

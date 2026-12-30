@@ -21,11 +21,6 @@ juce::File stemsCache(const juce::PropertiesFile& settings) {
     // Ocupan mucho y se pueden rehacer: fuera de la carpeta que se sincroniza entre equipos.
     return folderSetting(settings, "stemsCache", juce::File::getSpecialLocation(juce::File::windowsLocalAppData).getChildFile("VYNL").getChildFile("stems"));
 }
-juce::File musicFolder(const juce::PropertiesFile& settings) {
-    const auto chosen = settings.getValue("musicFolder");
-    return juce::File::isAbsolutePath(chosen) ? juce::File(chosen)
-        : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("DJ");
-}
 }
 
 MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
@@ -35,9 +30,10 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
       master_("MAIN", utf8("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
       cueGain_("PHONES", "Volumen de auriculares", [] { return theme::text; }, 0.0, 0.5, 1.0),
       cueMix_("CUE/MIX", utf8("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
-      split_("DIVIDIR"), audio_("Audio"), record_("REC", [] { return theme::error; }),
+      split_("DIVIDIR"), adjust_("Ajustes"), record_("REC", [] { return theme::error; }),
       sources_({makeSpotify(settings.getFile().getParentDirectory()), makeSoundCloud(settings.getFile().getParentDirectory())},
-               traktor::findCollection(), musicFolder(settings)) {
+               traktor::findCollection(), SettingsComponent::musicFolder(settings)),
+      map_(settings), panel_(settings, devices_, map_) {
     const auto active = theme::apply(settings_.getValue(kProfileKey), look_);
     for (int i = 0; i < static_cast<int>(theme::profiles().size()); ++i) {
         const auto& profile = theme::profiles()[static_cast<size_t>(i)];
@@ -77,12 +73,19 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     split_.setClickingTogglesState(true);
     split_.setTitle(utf8("Dividir: máster a la izquierda y cue a la derecha"));
     split_.onClick = [this] { updateRouting(); };
-    audio_.onClick = [this] { showAudioSettings(); };
+    adjust_.setTitle("Abrir ajustes");
+    adjust_.onClick = [this] { showSettings(!panel_.isVisible()); };
+    panel_.onClose = [this] { showSettings(false); };
+    panel_.onTestLights = [this] { lightsUntil_ = juce::Time::getMillisecondCounter() + 2000; };
+    panel_.onTempoRange = [this](double percent) { for (auto* deck : decks_) deck->setTempoRange(percent); };
+    panel_.onMusicFolder = [this](const juce::File& folder) { sources_.setMusic(folder); };
+    panel_.onTempoRange(SettingsComponent::tempoRange(settings_));
     record_.setTitle("Grabar");
     record_.setFillWhenOn([] { return theme::error; });
     record_.onClick = [this] { toggleRecording(); };
-    for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &master_, &cueGain_, &cueMix_, &split_, &audio_, &profile_, &sources_})
+    for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &master_, &cueGain_, &cueMix_, &split_, &adjust_, &profile_, &sources_})
         addAndMakeVisible(c);
+    addChildComponent(panel_);
 
     connectController();
 
@@ -126,89 +129,142 @@ void MainComponent::openAudio() {
 }
 
 void MainComponent::connectController() {
-    using Global = HerculesMp3e2::Global;
-    using Pot = HerculesMp3e2::Pot;
     hercules_.onConnection = [this](bool connected, const juce::String& error) {
-        shift_ = jogSearch_ = false;
-        for (auto* deck : decks_) { // nada se queda pulsado si se tira del cable
-            deck->bend(0);
-            if (!connected) deck->cue(false);
-        }
+        for (const auto& [note, binding] : std::exchange(pressed_, {})) run(binding, false); // nada se queda pulsado si se tira del cable
+        layer_ = jogSearch_ = false;
+        panel_.setConnected(connected);
         notice(error.isNotEmpty() ? error : connected ? "Hercules MP3 e2 conectada" : "Hercules MP3 e2 desconectada", error.isNotEmpty());
     };
-    hercules_.onButton = [this](int deck, HerculesMp3e2::Button button, bool down) { controllerButton(deck, button, down); };
-    hercules_.onGlobal = [this](Global button, bool down) {
-        if (button == Global::shift) shift_ = down;
-        if (!down) return;
-        if (button == Global::nextTrack) sources_.moveSelection(shift_ ? -1 : 1);
-        if (button == Global::previousTrack) sources_.moveSelection(-1);
-        if (button == Global::folder) sources_.moveFolder(1);
-        if (button == Global::files) sources_.moveFolder(-1);
-        if (button == Global::search) jogSearch_ = !jogSearch_;
+    hercules_.onButton = [this](int note, bool down) {
+        if (panel_.isVisible()) panel_.diagram().button(note, down);
+        if (down) {
+            pressed_[note] = map_.resolve(note, layer_);
+            run(pressed_[note], true);
+        } else if (const auto it = pressed_.find(note); it != pressed_.end()) {
+            const auto binding = it->second;
+            pressed_.erase(it);
+            run(binding, false);
+        }
     };
-    hercules_.onPot = [this](int deck, Pot pot, float position) {
-        if (pot == Pot::volume) return mixer_.setVolume(deck, position);
-        mixer_.setEq(deck, pot == Pot::high ? vynl::EqBand::high : pot == Pot::mid ? vynl::EqBand::mid : vynl::EqBand::low, position);
+    hercules_.onKnob = [this](int number, float position) {
+        panel_.diagram().knob(number, position);
+        turn(map_.at(number, 0), position);
     };
-    hercules_.onCrossfader = [this](float position) { mixer_.setCrossfader(position); };
-    hercules_.onPitch = [this](int deck, int steps) { decks_[deck]->nudgeTempo((shift_ ? 0.5 : 0.05) * steps); };
+    hercules_.onPitch = [this](int deck, int steps) {
+        if (panel_.isVisible()) panel_.diagram().turned(0x32 + deck);
+        decks_[deck]->nudgeTempo((layer_ ? 0.5 : 0.05) * map_.feel(Feel::pitch) * steps);
+    };
     // El jog envía hasta unos 380 pasos por segundo al girarlo rápido (medido).
-    hercules_.onJog = [this](int deck, int steps) {
-        if (shift_) { // recorre la lista
-            jogRows_ += steps;
-            if (const int rows = jogRows_ / 12; rows != 0) {
+    hercules_.onJog = [this](int index, int steps) {
+        if (panel_.isVisible()) panel_.diagram().turned(0x30 + index);
+        auto& deck = *decks_[index];
+        if (layer_) { // recorre la lista
+            jogRows_ += steps * map_.feel(Feel::jogList) / 12.0;
+            if (const int rows = static_cast<int>(jogRows_); rows != 0) {
                 sources_.moveSelection(rows);
-                jogRows_ -= rows * 12;
+                jogRows_ -= rows;
             }
         } else if (jogSearch_) {
-            decks_[deck]->skip(0.05 * steps);
+            deck.skip(0.05 * map_.feel(Feel::jogSearch) * steps);
+        } else if (deck.state().playing) {
+            deck.jog(0.001 * map_.feel(Feel::jogMix) * steps);
         } else {
-            decks_[deck]->jog((decks_[deck]->state().playing ? 0.001 : 0.005) * steps);
+            deck.jog(0.005 * map_.feel(Feel::jogPaused) * steps);
         }
     };
 }
 
-void MainComponent::controllerButton(int index, HerculesMp3e2::Button button, bool down) {
-    using Button = HerculesMp3e2::Button;
-    auto& deck = *decks_[index];
+namespace {
+size_t from(Command command, Command first) { return static_cast<size_t>(command) - static_cast<size_t>(first); }
+}
+
+void MainComponent::run(const Binding& b, bool down) {
+    using C = Command;
+    auto& deck = *decks_[b.deck];
     // Los que también hacen algo al soltar.
-    if (button == Button::cue) return deck.cue(down);
-    if (button == Button::bendDown || button == Button::bendUp) return deck.bend(!down ? 0 : button == Button::bendUp ? 1 : -1);
-    if (!down) return;
-    if (button >= Button::pad1) {
-        const auto pad = static_cast<size_t>(button) - static_cast<size_t>(Button::pad1);
-        if (pad >= 4) return deck.hotCue(shift_ ? pad : pad - 4);
-        if (shift_) return deck.toggleStem(pad);
-        return deck.loop(1 << pad);
+    if (b.command == C::cue) return deck.cue(down);
+    if (b.command == C::bendDown || b.command == C::bendUp) return deck.bend(!down ? 0 : b.command == C::bendUp ? 1 : -1);
+    if (b.command == C::layer) {
+        layer_ = down;
+        return;
     }
-    switch (button) {
-        case Button::play: return deck.togglePlay();
-        case Button::sync: return deck.sync();
-        case Button::keyLock: return deck.toggleKeyLock();
-        case Button::headphones: return mixer_.toggleHeadphones(index);
-        case Button::load: return sources_.loadSelected(index);
-        case Button::back: return deck.jumpBeats(-4);
-        case Button::forward: return deck.jumpBeats(4);
+    if (!down) return;
+    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loop(1 << from(b.command, C::loop1));
+    if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hotCue(from(b.command, C::hotCue1));
+    if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.toggleStem(from(b.command, C::stemDrums));
+    if (b.command >= C::fx11 && b.command <= C::fx23) {
+        const int place = static_cast<int>(from(b.command, C::fx11));
+        return fx_.toggle(place / vynl::kFxSlots, place % vynl::kFxSlots);
+    }
+    switch (b.command) {
+        case C::play: return deck.togglePlay();
+        case C::sync: return deck.sync();
+        case C::keyLock: return deck.toggleKeyLock();
+        case C::headphones: return mixer_.toggleHeadphones(b.deck);
+        case C::load: return sources_.loadSelected(b.deck);
+        case C::beatsBack: return deck.jumpBeats(-4);
+        case C::beatsForward: return deck.jumpBeats(4);
+        case C::fxAssign1: return fx_.toggleAssign(0, b.deck);
+        case C::fxAssign2: return fx_.toggleAssign(1, b.deck);
+        case C::listUp: return sources_.moveSelection(-1);
+        case C::listDown: return sources_.moveSelection(1);
+        case C::folderOut: return sources_.folderOut();
+        case C::folderIn: return sources_.folderIn();
+        case C::jogSearch: jogSearch_ = !jogSearch_; return;
+        case C::record: return toggleRecording();
         default: return;
     }
 }
 
-void MainComponent::updateLights() {
-    using Button = HerculesMp3e2::Button;
-    if (!hercules_.connected()) return;
-    for (int i = 0; i < kDecks; ++i) {
-        const auto& deck = *decks_[i];
-        const auto& state = deck.state();
-        hercules_.light(i, Button::play, state.playing);
-        hercules_.light(i, Button::cue, deck.track() != nullptr && !state.playing);
-        hercules_.light(i, Button::keyLock, deck.keyLocked());
-        hercules_.light(i, Button::headphones, mixer_.headphones(i));
-        for (int pad = 0; pad < 8; ++pad)
-            hercules_.light(i, static_cast<Button>(static_cast<int>(Button::pad1) + pad),
-                            pad < 4 ? deck.loopBeats() == 1 << pad : deck.hasHotCue(static_cast<size_t>(shift_ ? pad : pad - 4)));
+void MainComponent::turn(const Binding& b, float position) {
+    using C = Command;
+    switch (b.command) {
+        case C::volume: return mixer_.setVolume(b.deck, position);
+        case C::high: return mixer_.setEq(b.deck, vynl::EqBand::high, position);
+        case C::mid: return mixer_.setEq(b.deck, vynl::EqBand::mid, position);
+        case C::low: return mixer_.setEq(b.deck, vynl::EqBand::low, position);
+        case C::gain: return mixer_.setGain(b.deck, position);
+        case C::filter: return mixer_.setFilter(b.deck, position);
+        case C::fxMix1: return fx_.setMix(0, position);
+        case C::fxMix2: return fx_.setMix(1, position);
+        case C::crossfader: return mixer_.setCrossfader(position);
+        default: return;
     }
-    hercules_.light(HerculesMp3e2::Global::search, jogSearch_);
-    hercules_.light(HerculesMp3e2::Global::shift, shift_);
+}
+
+bool MainComponent::lit(const Binding& b) const {
+    using C = Command;
+    const auto& deck = *decks_[b.deck];
+    if (b.command >= C::loop1 && b.command <= C::loop16) return deck.loopBeats() == 1 << from(b.command, C::loop1);
+    if (b.command >= C::hotCue1 && b.command <= C::hotCue8) return deck.hasHotCue(from(b.command, C::hotCue1));
+    if (b.command >= C::stemDrums && b.command <= C::stemVocals) return deck.stemOn(from(b.command, C::stemDrums));
+    if (b.command >= C::fx11 && b.command <= C::fx23) {
+        const int place = static_cast<int>(from(b.command, C::fx11));
+        return fx_.isOn(place / vynl::kFxSlots, place % vynl::kFxSlots);
+    }
+    switch (b.command) {
+        case C::play: return deck.state().playing;
+        case C::cue: return deck.track() != nullptr && !deck.state().playing;
+        case C::keyLock: return deck.keyLocked();
+        case C::headphones: return mixer_.headphones(b.deck);
+        case C::fxAssign1: return fx_.assigned(0, b.deck);
+        case C::fxAssign2: return fx_.assigned(1, b.deck);
+        case C::jogSearch: return jogSearch_;
+        case C::layer: return layer_;
+        case C::record: return recorder_.active();
+        default: return false;
+    }
+}
+
+void MainComponent::updateLights() {
+    if (!hercules_.connected()) return;
+    const auto now = juce::Time::getMillisecondCounter();
+    if (lightsUntil_ != 0 && now > lightsUntil_) lightsUntil_ = 0;
+    for (const auto& control : ControllerDiagram::controls())
+        if (control.shape == ControllerDiagram::Shape::button) {
+            const auto held = pressed_.find(control.id); // lo que no tiene estado se enciende mientras se pulsa
+            hercules_.light(control.id, lightsUntil_ != 0 || held != pressed_.end() || lit(map_.resolve(control.id, layer_)));
+        }
 }
 
 void MainComponent::refresh() {
@@ -227,7 +283,7 @@ void MainComponent::refresh() {
 
 MainComponent::~MainComponent() {
     gpu_.detach();
-    audioDialog_.deleteAndZero(); // usa devices_: tiene que irse antes
+    panel_.close();
     devices_.removeAudioCallback(this);
     devices_.removeChangeListener(this);
     devices_.closeAudioDevice();
@@ -311,9 +367,7 @@ void MainComponent::notice(const juce::String& text, bool failed) {
 void MainComponent::toggleRecording() {
     if (recorder_.active()) return stopRecording();
     if (!audioRunning_) return notice("Sin salida de audio no hay nada que grabar", true);
-    const auto chosen = settings_.getValue("recordings");
-    const auto folder = juce::File::isAbsolutePath(chosen) ? juce::File(chosen)
-        : juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("VYNL");
+    const auto folder = SettingsComponent::recordingsFolder(settings_);
     if (const auto error = recorder_.start(folder, sampleRate_); error.isNotEmpty()) return notice(error, true);
     record_.setToggleState(true, juce::dontSendNotification);
     checkRecording();
@@ -357,7 +411,7 @@ void MainComponent::timerCallback() {
     }
     auto* device = devices_.getCurrentAudioDevice();
     if (device == nullptr)
-        return showDevice(deviceError_.isNotEmpty() ? deviceError_ : "Sin salida de audio: elige una en Audio", true);
+        return showDevice(deviceError_.isNotEmpty() ? deviceError_ : "Sin salida de audio: elige una en Ajustes", true);
     const double ms = 1000.0 * device->getCurrentBufferSizeSamples() / device->getCurrentSampleRate();
     const int xruns = device->getXRunCount();
     showDevice(device->getName() + "\n" + juce::String(device->getActiveOutputChannels().countNumberOfSetBits()) + " canales, "
@@ -366,21 +420,9 @@ void MainComponent::timerCallback() {
                false);
 }
 
-void MainComponent::showAudioSettings() {
-    if (audioDialog_ != nullptr) {
-        audioDialog_->toFront(true);
-        return;
-    }
-    auto selector = std::make_unique<juce::AudioDeviceSelectorComponent>(
-        devices_, 0, 0, 1, routing::kWantedOutputs, false, false, false, false);
-    selector->setSize(520, 420);
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned(selector.release());
-    options.dialogTitle = "Salida de audio";
-    options.dialogBackgroundColour = theme::background;
-    options.componentToCentreAround = this;
-    options.resizable = false;
-    audioDialog_ = options.launchAsync();
+void MainComponent::showSettings(bool on) {
+    adjust_.setToggleState(on, juce::dontSendNotification);
+    on ? panel_.open() : panel_.close();
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key) {
@@ -418,7 +460,7 @@ void MainComponent::resized() {
         c.setBounds(top.removeFromRight(width));
         top.removeFromRight(1);
     };
-    cell(audio_, 72);
+    cell(adjust_, 84);
     cell(profile_, 140);
     cell(record_, 72);
     clockArea_ = top.removeFromRight(64);
@@ -428,6 +470,7 @@ void MainComponent::resized() {
     top.removeFromLeft(152);
     deviceArea_ = top.reduced(4, 6);
     area.removeFromTop(1);
+    panel_.setBounds(area);
 
     fx_.setBounds(area.removeFromTop(kFxBar));
     area.removeFromTop(1);

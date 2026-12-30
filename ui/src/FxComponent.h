@@ -8,6 +8,12 @@ class FxComponent : public juce::Component {
 public:
     FxComponent(vynl::Engine& engine, juce::PropertiesFile& settings);
     void choose(int unit, int slot, vynl::FxType type);
+    // Para las controladoras.
+    void toggle(int unit, int slot) { flip(units_[static_cast<size_t>(unit)]->slots[static_cast<size_t>(slot)]->on); }
+    bool isOn(int unit, int slot) const { return units_[static_cast<size_t>(unit)]->slots[static_cast<size_t>(slot)]->on.getToggleState(); }
+    void toggleAssign(int unit, int deck) { flip(units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)]); }
+    bool assigned(int unit, int deck) const { return units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)].getToggleState(); }
+    void setMix(int unit, float position) { units_[static_cast<size_t>(unit)]->mix.setValue(position, juce::sendNotificationSync); }
     void paint(juce::Graphics& g) override;
     void resized() override;
 
@@ -24,6 +30,10 @@ private:
         Knob mix;
         std::array<std::unique_ptr<Slot>, vynl::kFxSlots> slots;
     };
+    static void flip(Cell& cell) {
+        cell.setToggleState(!cell.getToggleState(), juce::dontSendNotification);
+        cell.onClick();
+    }
     void showMenu(int unit, int slot);
     void save();
 

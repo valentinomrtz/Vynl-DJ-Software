@@ -1,24 +1,14 @@
 #include "HerculesMp3e2.h"
 
 namespace {
-constexpr int kDeckB = 20; // las notas del deck B son las del A más 20
-struct ButtonNote { HerculesMp3e2::Button button; int note; };
-using B = HerculesMp3e2::Button;
-constexpr std::array<ButtonNote, 18> kButtons{{
-    {B::pad1, 0x01}, {B::pad2, 0x02}, {B::pad3, 0x03}, {B::pad4, 0x04}, {B::pad5, 0x05}, {B::pad6, 0x06},
-    {B::pad7, 0x07}, {B::pad8, 0x08}, {B::bendDown, 0x0A}, {B::bendUp, 0x0B}, {B::back, 0x0C}, {B::forward, 0x0D},
-    {B::cue, 0x0E}, {B::play, 0x0F}, {B::headphones, 0x10}, {B::load, 0x11}, {B::sync, 0x12}, {B::keyLock, 0x13}}};
-struct GlobalNote { HerculesMp3e2::Global button; int note; };
-using G = HerculesMp3e2::Global;
-constexpr std::array<GlobalNote, 6> kGlobals{{{G::nextTrack, 0x29}, {G::previousTrack, 0x2A}, {G::files, 0x2B},
-                                              {G::folder, 0x2C}, {G::search, 0x2D}, {G::shift, 0x2E}}};
+constexpr int kNotes = 0x30;
 int steps(int value) { return value < 64 ? value : value - 128; } // giros: 1 adelante, 127 atrás
 float position(int value) { return value <= 64 ? static_cast<float>(value) / 128.0f : 0.5f + static_cast<float>(value - 64) / 126.0f; }
 }
 
 HerculesMp3e2::~HerculesMp3e2() {
     if (output_ != nullptr)
-        for (int note = 1; note < 0x30; ++note) light(note, false);
+        for (int note = 1; note < kNotes; ++note) light(note, false);
     close();
     cancelPendingUpdate();
 }
@@ -103,31 +93,13 @@ void HerculesMp3e2::handle(const juce::MidiMessage& message) {
     const auto* raw = message.getRawData();
     const int type = raw[0] & 0xF0, number = raw[1], value = raw[2]; // el canal se puede cambiar en su panel: no importa
     if (type == 0x90 || type == 0x80) {
-        const bool down = type == 0x90 && value > 0;
-        for (const auto& g : kGlobals)
-            if (g.note == number) return onGlobal(g.button, down);
-        for (const auto& b : kButtons)
-            for (int deck = 0; deck < 2; ++deck)
-                if (b.note + deck * kDeckB == number) return onButton(deck, b.button, down);
+        if (number < kNotes) onButton(number, type == 0x90 && value > 0);
         return;
     }
     if (type != 0xB0) return;
     if (number == 0x30 || number == 0x31) return onJog(number - 0x30, steps(value));
     if (number == 0x32 || number == 0x33) return onPitch(number - 0x32, steps(value));
-    if (number == 0x38) return onCrossfader(position(value));
-    if (number >= 0x34 && number <= 0x37) return onPot(0, static_cast<Pot>(number - 0x34), position(value));
-    if (number >= 0x39 && number <= 0x3C) return onPot(1, static_cast<Pot>(number - 0x39), position(value));
-}
-
-int HerculesMp3e2::noteFor(int deck, Button button) {
-    for (const auto& b : kButtons)
-        if (b.button == button) return b.note + deck * kDeckB;
-    return 0;
-}
-
-void HerculesMp3e2::light(Global button, bool on) {
-    for (const auto& g : kGlobals)
-        if (g.button == button) light(g.note, on);
+    if (number >= 0x34 && number <= 0x3C) onKnob(number, position(value));
 }
 
 void HerculesMp3e2::light(int note, bool on) {

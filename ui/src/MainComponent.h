@@ -7,6 +7,7 @@
 #include "HerculesMp3e2.h"
 #include "MixerComponent.h"
 #include "Recorder.h"
+#include "SettingsComponent.h"
 #include "SourcesComponent.h"
 #include "Theme.h"
 
@@ -23,6 +24,7 @@ public:
     void loadFile(int deck, const juce::File& file) { decks_[deck]->load(sources_.describe(file)); }
 
     HerculesMp3e2& controller() { return hercules_; }
+    SettingsComponent& settingsPanel() { return panel_; }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -39,9 +41,11 @@ private:
 
     void openAudio();
     void connectController();
-    void controllerButton(int deck, HerculesMp3e2::Button button, bool down);
+    void run(const Binding& binding, bool down);
+    void turn(const Binding& binding, float position);
+    bool lit(const Binding& binding) const;
     void updateLights();
-    void showAudioSettings();
+    void showSettings(bool on);
     void updateRouting();
     void chooseOutputs();
     void showDevice(const juce::String& text, bool failed);
@@ -64,7 +68,7 @@ private:
     FxComponent fx_;
     MixerComponent mixer_;
     Knob master_, cueGain_, cueMix_;
-    Cell split_, audio_, record_;
+    Cell split_, adjust_, record_;
     juce::uint32 noticeUntil_ = 0;
     juce::String deviceText_, clock_;
     bool deviceFailed_ = false;
@@ -72,7 +76,6 @@ private:
     SourcesComponent sources_;
     juce::String deviceError_;
     juce::String deviceId_; // tipo y nombre del último dispositivo abierto
-    juce::Component::SafePointer<juce::DialogWindow> audioDialog_;
     std::atomic<bool> audioRunning_{false};
     std::atomic<double> sampleRate_{48000.0};
     Recorder recorder_;
@@ -81,8 +84,12 @@ private:
     juce::Path logo_;
     juce::Rectangle<int> deviceArea_, clockArea_;
     HerculesMp3e2 hercules_;
-    bool shift_ = false, jogSearch_ = false;
-    int jogRows_ = 0; // giro acumulado al recorrer la lista
+    ControllerMap map_;
+    SettingsComponent panel_;
+    std::map<int, Binding> pressed_; // al soltar se deshace lo que se pulsó, aunque haya cambiado el reparto
+    bool layer_ = false, jogSearch_ = false;
+    double jogRows_ = 0.0; // giro acumulado al recorrer la lista
+    juce::uint32 lightsUntil_ = 0; // probando las luces
     juce::OpenGLContext gpu_; // dibuja la ventana con la tarjeta gráfica
     juce::VBlankAttachment vblank_;
 };

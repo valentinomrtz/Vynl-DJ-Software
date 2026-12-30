@@ -27,6 +27,8 @@ public:
     void clearHotCue(size_t index);
     bool hasHotCue(size_t index) const { return track_ != nullptr && marks_.hotCues[index] >= 0.0; }
     int loopBeats() const { return state_.looping ? loopBeats_ : 0; }
+    bool stemOn(size_t index) const { return stemsReady_ && stemCells_[index]->getValue() > 0.0; }
+    void setTempoRange(double percent);
     void nudgeTempo(double percent) { tempo_.setValue(tempo_.getValue() + percent, juce::sendNotificationSync); }
     void bend(int direction); // mientras se mantiene: -1 frena, 1 acelera, 0 suelta
     void jog(double seconds); // sonando adelanta o atrasa la mezcla; en pausa mueve la canción

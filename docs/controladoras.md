@@ -14,12 +14,21 @@ VYNL la detecta al abrirse o al conectarla. En Windows 11 su driver se instala s
 | Pitch | Tempo, 0,05 % por paso | 0,5 % por paso |
 | Pitch bend - / + | Frena o acelera mientras se mantiene | |
 | Atrás / adelante | Salta 4 golpes | |
-| Botones 1-4 | Bucle de 1, 2, 4 u 8 golpes | Quitan o ponen un stem |
-| Botones 5-8 | Hot cues 1-4 | Hot cues 5-8 |
+| 1-4 | Bucle de 1, 2, 4 u 8 golpes | Quitan o ponen un stem |
+| Shift + 1-4 (5-8) | Hot cues 1-4 | Hot cues 5-8 |
 | Master tempo | Bloquear tono | |
 | Load | Carga la canción elegida | |
-| Carpeta / archivos | Carpeta siguiente / anterior | |
+| Flechas | Suben o bajan en la lista marcada en naranja | |
+| Carpeta | Pasa a las carpetas; en ellas, cierra o sube un nivel | |
+| Files | Abre la carpeta; otra vez, pasa a sus canciones | |
 | Volumen, EQ, crossfader, auriculares | Lo mismo que en pantalla | |
+
+Es el reparto inicial. En **Ajustes, Controladora** se ve un diagrama: tocar un control, o pulsarlo en el
+aparato, lo elige y permite cambiar su función. Los cambiados llevan una marca naranja. También se regula la
+sensibilidad de los jogs y del pitch. «Probar luces» las enciende todas dos segundos. Se guarda en
+`hercules.buttons` y `hercules.feel`, solo lo que difiere del reparto inicial.
+
+El Shift de cada deck no envía nada: el propio aparato cambia 1-4 por 5-8 y muestra sus luces.
 
 **Límites:** el botón Scratch todavía no hace scratch, solo búsqueda.
 

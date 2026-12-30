@@ -31,8 +31,10 @@ public:
     LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
     void focusSearch();
     // Para las controladoras.
-    void moveSelection(int rows);
-    void moveFolder(int rows);
+    void moveSelection(int rows); // en las carpetas o en las canciones, donde se esté
+    void folderOut();             // de las canciones a las carpetas; en ellas, cierra o sube un nivel
+    void folderIn();              // abre la carpeta; si ya lo está o no tiene más dentro, pasa a las canciones
+    void setMusic(const juce::File& music);
     void loadSelected(int deck) { loadRow(trackBox_.getSelectedRow(), deck); }
     void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
@@ -82,6 +84,9 @@ private:
     void loadLibrary(const juce::File& file, const juce::File& music);
     void showFolders();
     void openFolder(int row);
+    void chooseFolder(int folder);
+    void navigate(bool folders);
+    bool marked(bool folders) const { return navigating_ && inFolders_ == folders; }
     void drawFolder(int row, juce::Graphics& g, int width, int height, bool selected);
     bool expandable(int folder) const;
     juce::var dragDescription(int row) const;
@@ -126,6 +131,8 @@ private:
     std::vector<int> visibleFolders_; // -1 = todas
     std::set<int> openFolders_;
     int folder_ = -1; // la elegida
+    juce::File collectionFile_;
+    bool navigating_ = false, inFolders_ = false; // con la controladora: qué lista se mueve
     juce::TextEditor search_, clientId_, clientSecret_;
     juce::Label status_, help_, redirect_;
 
