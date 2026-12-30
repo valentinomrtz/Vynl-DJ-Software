@@ -30,6 +30,10 @@ public:
 
     LocalTrack describe(const juce::File& file) const; // con los datos de Traktor si los hay
     void focusSearch();
+    // Para las controladoras.
+    void moveSelection(int rows);
+    void moveFolder(int rows);
+    void loadSelected(int deck) { loadRow(trackBox_.getSelectedRow(), deck); }
     void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
     void resized() override;

@@ -63,7 +63,7 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     showStems("Separar stems");
     tempo_.setInverted(); // hacia abajo, más rápido, como en platos y controladoras
     tempo_.onValueChange = [this] {
-        engine_.setTempo(deck_, 1.0 + tempo_.getValue() / 100.0);
+        applyTempo();
         repaint(tempoText_);
         repaint(header_);
     };
@@ -71,6 +71,54 @@ DeckComponent::DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore
     for (auto* c : std::initializer_list<juce::Component*>{&detail_, &overview_, &play_, &cue_, &sync_, &keyLock_, &tempo_})
         addAndMakeVisible(c);
     updateCells();
+}
+
+void DeckComponent::applyTempo() {
+    engine_.setTempo(deck_, (1.0 + tempo_.getValue() / 100.0) * (1.0 + heldBend_ + jogBend_));
+}
+
+void DeckComponent::bend(int direction) {
+    heldBend_ = 0.04 * direction;
+    applyTempo();
+}
+
+void DeckComponent::jog(double seconds) {
+    if (!state_.playing) return skip(seconds);
+    jogDebt_ = juce::jlimit(-0.06, 0.06, jogDebt_ + seconds);
+}
+
+// Reparte el empujón en unas centésimas: se oye como empujar un plato, sin saltos.
+void DeckComponent::advanceJog() {
+    const auto now = juce::Time::getMillisecondCounter();
+    const double elapsed = juce::jlimit(0.0, 0.1, (now - jogTime_) / 1000.0);
+    jogTime_ = now;
+    if (jogDebt_ == 0.0 && jogBend_ == 0.0) return;
+    jogDebt_ -= jogBend_ * elapsed;
+    if (!state_.playing || std::abs(jogDebt_) < 0.0005) jogDebt_ = 0.0;
+    jogBend_ = juce::jlimit(-0.3, 0.3, jogDebt_ / 0.1);
+    applyTempo();
+}
+
+void DeckComponent::skip(double seconds) {
+    if (track_ == nullptr) return;
+    const auto now = juce::Time::getMillisecondCounter();
+    const double from = now - seekTime_ < 80 ? seekTarget_ : state_.position;
+    seekTime_ = now;
+    seekTarget_ = juce::jlimit(0.0, static_cast<double>(track_->frames - 1), from + seconds * track_->sampleRate);
+    engine_.seek(deck_, seekTarget_);
+}
+
+void DeckComponent::jumpBeats(int beats) {
+    if (track_ != nullptr && marks_.framesPerBeat > 0.0) skip(beats * marks_.framesPerBeat / track_->sampleRate);
+}
+
+void DeckComponent::toggleKeyLock() {
+    keyLock_.setToggleState(!keyLock_.getToggleState(), juce::dontSendNotification);
+    keyLock_.onClick();
+}
+
+void DeckComponent::toggleStem(size_t index) {
+    if (stemsReady_) stemCells_[index]->setValue(stemCells_[index]->getValue() > 0.0 ? 0.0 : 1.0, juce::sendNotificationSync);
 }
 
 void DeckComponent::setKeyLock(bool on) {
@@ -271,6 +319,7 @@ void DeckComponent::refresh(bool audioRunning) {
     if (releasePending_) releasePending_ = !engine_.cueRelease(deck_);
     const bool wasPlaying = state_.playing;
     state_ = engine_.readDeck(deck_);
+    advanceJog();
     confirmLoad();
     // Si se pierde la salida, el track no debe arrancar solo cuando vuelva.
     if (!audioRunning_ && state_.playing) engine_.pause(deck_);

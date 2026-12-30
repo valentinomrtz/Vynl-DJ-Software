@@ -129,6 +129,43 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             check(dragging && loadedB != nullptr && name.startsWith(loadedB->title), "app: arrastrar una canción al deck B la carga");
             app.removeFromDesktop();
         }
+        { // controladora: los mismos mensajes que envía la Hercules
+            const auto send = [&](int status, int number, int value) { app.controller().handle(juce::MidiMessage(status, number, value)); };
+            const auto near = [](double a, double b) { return std::abs(a - b) < 0.001; };
+            send(0xB0, 0x39, 0);
+            send(0xB0, 0x34, 127);
+            check(near(find<Fader>(app, "Volumen B")->getValue(), 0.0) && near(find<Fader>(app, "Volumen A")->getValue(), 1.0), "hercules: volumen");
+            send(0xB3, 0x35, 0); // en otro canal también vale
+            check(near(find<Knob>(app, "Agudos A")->getValue(), -1.0), "hercules: EQ");
+            send(0xB0, 0x35, 64);
+            check(near(find<Knob>(app, "Agudos A")->getValue(), 0.0), "hercules: el centro es el centro");
+            send(0xB0, 0x38, 127);
+            check(near(find<Fader>(app, "Crossfader")->getValue(), 1.0), "hercules: crossfader");
+            const double tempo = find<Fader>(app, "Tempo B")->getValue();
+            send(0xB0, 0x33, 1);
+            send(0xB0, 0x33, 1);
+            send(0xB0, 0x33, 127);
+            check(near(find<Fader>(app, "Tempo B")->getValue(), tempo + 0.05), "hercules: pitch");
+            const bool phones = find<Cell>(app, "Auriculares B")->getToggleState();
+            send(0x90, 0x24, 127);
+            send(0x90, 0x24, 0);
+            check(find<Cell>(app, "Auriculares B")->getToggleState() != phones, "hercules: auriculares");
+            send(0x90, 0x24, 127);
+            if (arguments.size() > 1) {
+                send(0x90, 0x29, 127);
+                send(0x90, 0x29, 127);
+                send(0x90, 0x11, 127);
+                frames(200);
+                auto* deck = dynamic_cast<DeckComponent*>(find<Cell>(app, "Play A")->getParentComponent());
+                auto* songs = find<juce::ListBox>(app, "Canciones");
+                check(deck->track() != nullptr && songs->getListBoxModel()->getNameForRow(songs->getSelectedRow()).startsWith(deck->track()->title), "hercules: carga la elegida");
+                const double before = deck->state().position;
+                for (int i = 0; i < 10; ++i) send(0xB0, 0x30, 1);
+                frames(3);
+                const double moved = deck->state().position - before;
+                check(moved > 2000.0 && moved < 2500.0, "hercules: el jog mueve la canción parada");
+            }
+        }
         auto* folders = find<juce::ListBox>(app, "Carpetas");
         check(folders != nullptr && folders->isVisible(), "app: hay carpetas");
         if (arguments.size() > 1) {

@@ -19,6 +19,23 @@ public:
 
     void refreshPhase();
 
+    // Para la pantalla y las controladoras.
+    void cue(bool down);
+    void sync();
+    void loop(int beats);
+    void hotCue(size_t index);
+    void clearHotCue(size_t index);
+    bool hasHotCue(size_t index) const { return track_ != nullptr && marks_.hotCues[index] >= 0.0; }
+    int loopBeats() const { return state_.looping ? loopBeats_ : 0; }
+    void nudgeTempo(double percent) { tempo_.setValue(tempo_.getValue() + percent, juce::sendNotificationSync); }
+    void bend(int direction); // mientras se mantiene: -1 frena, 1 acelera, 0 suelta
+    void jog(double seconds); // sonando adelanta o atrasa la mezcla; en pausa mueve la canción
+    void skip(double seconds); // se mueve por la canción aunque suene
+    void jumpBeats(int beats);
+    void toggleKeyLock();
+    bool keyLocked() const { return keyLock_.getToggleState(); }
+    void toggleStem(size_t index);
+
     const vynl::DeckState& state() const { return state_; }
     const LocalTrack* track() const { return track_ != nullptr ? &track_->meta : nullptr; }
     double bpmNow() const; // con el tempo aplicado; 0 = desconocido
@@ -45,11 +62,8 @@ private:
     void highlight(bool on) { dropHere_ = on; repaint(); }
     void finishLoad(LoadResult result);
     void confirmLoad();
-    void cue(bool down);
-    void sync();
-    void loop(int beats);
-    void hotCue(size_t index);
-    void clearHotCue(size_t index);
+    void applyTempo();
+    void advanceJog();
     void saveHotCues();
     void updateCells();
     void requestStems();
@@ -80,6 +94,11 @@ private:
     vynl::DeckState state_;
     WaveMarks marks_;
     int loopBeats_ = 0;
+    // Empujón del jog: segundos de canción que faltan por ganar o perder.
+    double jogDebt_ = 0.0, jogBend_ = 0.0, heldBend_ = 0.0;
+    juce::uint32 jogTime_ = 0;
+    double seekTarget_ = 0.0; // los pasos seguidos se suman aunque el audio aún no haya saltado
+    juce::uint32 seekTime_ = 0;
     bool audioRunning_ = false, releasePending_ = false, loading_ = false;
     juce::String status_, shownTime_;
     bool statusIsError_ = false, dropHere_ = false;

@@ -7,6 +7,12 @@ class MixerComponent : public juce::Component {
 public:
     explicit MixerComponent(vynl::Engine& engine);
     void refresh(int deck, const vynl::DeckState& state) { channels_[static_cast<size_t>(deck)]->meter.push(state.peak); }
+    // Para las controladoras; posiciones de 0 a 1.
+    void setVolume(int deck, float position) { channels_[static_cast<size_t>(deck)]->volume.setValue(position, juce::sendNotificationSync); }
+    void setEq(int deck, vynl::EqBand band, float position);
+    void setCrossfader(float position) { crossfader_.setValue(position, juce::sendNotificationSync); }
+    void toggleHeadphones(int deck);
+    bool headphones(int deck) const { return channels_[static_cast<size_t>(deck)]->headphones.getToggleState(); }
     void paint(juce::Graphics& g) override;
     void resized() override;
 

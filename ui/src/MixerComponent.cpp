@@ -52,6 +52,18 @@ MixerComponent::MixerComponent(vynl::Engine& engine)
     addAndMakeVisible(crossfader_);
 }
 
+void MixerComponent::setEq(int deck, vynl::EqBand band, float position) {
+    auto& c = *channels_[static_cast<size_t>(deck)];
+    auto& knob = band == vynl::EqBand::high ? c.high : band == vynl::EqBand::mid ? c.mid : c.low;
+    knob.setValue(2.0 * position - 1.0, juce::sendNotificationSync);
+}
+
+void MixerComponent::toggleHeadphones(int deck) {
+    auto& cell = channels_[static_cast<size_t>(deck)]->headphones;
+    cell.setToggleState(!cell.getToggleState(), juce::dontSendNotification);
+    cell.onClick();
+}
+
 void MixerComponent::paint(juce::Graphics& g) {
     g.fillAll(theme::background);
     g.setColour(theme::gap);

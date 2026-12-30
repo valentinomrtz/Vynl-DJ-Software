@@ -84,6 +84,8 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &master_, &cueGain_, &cueMix_, &split_, &audio_, &profile_, &sources_})
         addAndMakeVisible(c);
 
+    connectController();
+
     logo_ = juce::Drawable::parseSVGPath(
         "M0 0h9l6.5 13L22 0h9L20.500 20h-10zM32 0h9.500l6 7 6-7H63L51.700 12.600V20h-8.400v-7.400z"
         "M66 20V0h8.500l11 11.500V0H94v20h-8.500l-11-11.500V20zM98 0h8.400v13.500H118V20H98z");
@@ -98,7 +100,9 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     updateRouting();
     // Abrir la salida puede tardar segundos (JUCE sondea los formatos): primero se ve la ventana.
     juce::Timer::callAfterDelay(100, [safe = SafePointer(this)] {
-        if (safe != nullptr) safe->openAudio();
+        if (safe == nullptr) return;
+        safe->openAudio();
+        safe->hercules_.start();
     });
 }
 
@@ -121,6 +125,92 @@ void MainComponent::openAudio() {
     timerCallback();
 }
 
+void MainComponent::connectController() {
+    using Global = HerculesMp3e2::Global;
+    using Pot = HerculesMp3e2::Pot;
+    hercules_.onConnection = [this](bool connected, const juce::String& error) {
+        shift_ = jogSearch_ = false;
+        for (auto* deck : decks_) { // nada se queda pulsado si se tira del cable
+            deck->bend(0);
+            if (!connected) deck->cue(false);
+        }
+        notice(error.isNotEmpty() ? error : connected ? "Hercules MP3 e2 conectada" : "Hercules MP3 e2 desconectada", error.isNotEmpty());
+    };
+    hercules_.onButton = [this](int deck, HerculesMp3e2::Button button, bool down) { controllerButton(deck, button, down); };
+    hercules_.onGlobal = [this](Global button, bool down) {
+        if (button == Global::shift) shift_ = down;
+        if (!down) return;
+        if (button == Global::nextTrack) sources_.moveSelection(shift_ ? -1 : 1);
+        if (button == Global::previousTrack) sources_.moveSelection(-1);
+        if (button == Global::folder) sources_.moveFolder(1);
+        if (button == Global::files) sources_.moveFolder(-1);
+        if (button == Global::search) jogSearch_ = !jogSearch_;
+    };
+    hercules_.onPot = [this](int deck, Pot pot, float position) {
+        if (pot == Pot::volume) return mixer_.setVolume(deck, position);
+        mixer_.setEq(deck, pot == Pot::high ? vynl::EqBand::high : pot == Pot::mid ? vynl::EqBand::mid : vynl::EqBand::low, position);
+    };
+    hercules_.onCrossfader = [this](float position) { mixer_.setCrossfader(position); };
+    hercules_.onPitch = [this](int deck, int steps) { decks_[deck]->nudgeTempo((shift_ ? 0.5 : 0.05) * steps); };
+    // El jog envía hasta unos 380 pasos por segundo al girarlo rápido (medido).
+    hercules_.onJog = [this](int deck, int steps) {
+        if (shift_) { // recorre la lista
+            jogRows_ += steps;
+            if (const int rows = jogRows_ / 12; rows != 0) {
+                sources_.moveSelection(rows);
+                jogRows_ -= rows * 12;
+            }
+        } else if (jogSearch_) {
+            decks_[deck]->skip(0.05 * steps);
+        } else {
+            decks_[deck]->jog((decks_[deck]->state().playing ? 0.001 : 0.005) * steps);
+        }
+    };
+}
+
+void MainComponent::controllerButton(int index, HerculesMp3e2::Button button, bool down) {
+    using Button = HerculesMp3e2::Button;
+    auto& deck = *decks_[index];
+    // Los que también hacen algo al soltar.
+    if (button == Button::cue) return deck.cue(down);
+    if (button == Button::bendDown || button == Button::bendUp) return deck.bend(!down ? 0 : button == Button::bendUp ? 1 : -1);
+    if (!down) return;
+    if (button >= Button::pad1) {
+        const auto pad = static_cast<size_t>(button) - static_cast<size_t>(Button::pad1);
+        if (pad >= 4) return deck.hotCue(shift_ ? pad : pad - 4);
+        if (shift_) return deck.toggleStem(pad);
+        return deck.loop(1 << pad);
+    }
+    switch (button) {
+        case Button::play: return deck.togglePlay();
+        case Button::sync: return deck.sync();
+        case Button::keyLock: return deck.toggleKeyLock();
+        case Button::headphones: return mixer_.toggleHeadphones(index);
+        case Button::load: return sources_.loadSelected(index);
+        case Button::back: return deck.jumpBeats(-4);
+        case Button::forward: return deck.jumpBeats(4);
+        default: return;
+    }
+}
+
+void MainComponent::updateLights() {
+    using Button = HerculesMp3e2::Button;
+    if (!hercules_.connected()) return;
+    for (int i = 0; i < kDecks; ++i) {
+        const auto& deck = *decks_[i];
+        const auto& state = deck.state();
+        hercules_.light(i, Button::play, state.playing);
+        hercules_.light(i, Button::cue, deck.track() != nullptr && !state.playing);
+        hercules_.light(i, Button::keyLock, deck.keyLocked());
+        hercules_.light(i, Button::headphones, mixer_.headphones(i));
+        for (int pad = 0; pad < 8; ++pad)
+            hercules_.light(i, static_cast<Button>(static_cast<int>(Button::pad1) + pad),
+                            pad < 4 ? deck.loopBeats() == 1 << pad : deck.hasHotCue(static_cast<size_t>(shift_ ? pad : pad - 4)));
+    }
+    hercules_.light(HerculesMp3e2::Global::search, jogSearch_);
+    hercules_.light(HerculesMp3e2::Global::shift, shift_);
+}
+
 void MainComponent::refresh() {
     if (!audioRunning_) {
         // Sin callback nadie atiende las órdenes: se aplican aquí, sin avanzar el audio.
@@ -132,6 +222,7 @@ void MainComponent::refresh() {
         mixer_.refresh(i, decks_[i]->state());
     }
     for (auto* deck : decks_) deck->refreshPhase(); // con los dos decks ya leídos
+    updateLights();
 }
 
 MainComponent::~MainComponent() {

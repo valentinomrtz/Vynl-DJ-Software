@@ -4,6 +4,7 @@
 #include "Controls.h"
 #include "DeckComponent.h"
 #include "FxComponent.h"
+#include "HerculesMp3e2.h"
 #include "MixerComponent.h"
 #include "Recorder.h"
 #include "SourcesComponent.h"
@@ -21,6 +22,8 @@ public:
     void refresh(); // una vez por fotograma
     void loadFile(int deck, const juce::File& file) { decks_[deck]->load(sources_.describe(file)); }
 
+    HerculesMp3e2& controller() { return hercules_; }
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     bool keyPressed(const juce::KeyPress& key) override;
@@ -35,6 +38,9 @@ private:
     void timerCallback() override;
 
     void openAudio();
+    void connectController();
+    void controllerButton(int deck, HerculesMp3e2::Button button, bool down);
+    void updateLights();
     void showAudioSettings();
     void updateRouting();
     void chooseOutputs();
@@ -74,6 +80,9 @@ private:
     juce::SpinLock engineLock_; // solo intentos: el audio nunca espera
     juce::Path logo_;
     juce::Rectangle<int> deviceArea_, clockArea_;
+    HerculesMp3e2 hercules_;
+    bool shift_ = false, jogSearch_ = false;
+    int jogRows_ = 0; // giro acumulado al recorrer la lista
     juce::OpenGLContext gpu_; // dibuja la ventana con la tarjeta gráfica
     juce::VBlankAttachment vblank_;
 };

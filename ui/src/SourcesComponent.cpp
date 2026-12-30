@@ -520,6 +520,21 @@ void SourcesComponent::loadRow(int index, int deck) {
     if (const auto* track = localTrack(index); track != nullptr && onLoad) onLoad(deck, *track);
 }
 
+namespace {
+bool step(juce::ListBox& box, int rows) {
+    const int count = box.getListBoxModel()->getNumRows(), now = box.getSelectedRow();
+    if (!box.isVisible() || count == 0) return false;
+    box.selectRow(now < 0 ? 0 : juce::jlimit(0, count - 1, now + rows));
+    return true;
+}
+}
+
+void SourcesComponent::moveSelection(int rows) { step(trackBox_, rows); }
+
+void SourcesComponent::moveFolder(int rows) {
+    if (current_ == local) step(playlistBox_, rows);
+}
+
 LocalTrack SourcesComponent::describe(const juce::File& file) const {
     if (library_ != nullptr)
         for (const auto& track : library_->collection.tracks)
