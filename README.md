@@ -14,6 +14,7 @@ desde la Traktor S2 MK3.
 - [Comparativa de stack](docs/comparativa-stack.md)
 - [Arquitectura propuesta](docs/arquitectura.md)
 - [Fuentes de streaming](docs/fuentes-streaming.md)
+- [Sistema visual](DESIGN.md) y [prototipo de la pantalla principal](docs/diseno/prototipo.html) (pendiente de validar)
 - [Mediciones de rendimiento](docs/rendimiento.md)
 
 | Carpeta | Contenido |
