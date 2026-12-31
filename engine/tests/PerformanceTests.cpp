@@ -250,6 +250,21 @@ TEST_CASE("El plato frena y arranca poco a poco") {
     CHECK(r.position() == 0.0);
 }
 
+TEST_CASE("Mover un loop al principio no saca el cabezal de la cancion") {
+    Rig r;
+    r.e.seek(0, 3.6 * kBeat); // con quantize el loop empieza en el golpe 4, por delante
+    r.e.loopIn(0, true);
+    r.e.loopOut(0, true);
+    render(r.e, 128);
+    REQUIRE(r.e.readDeck(0).loopStart == 4 * kBeat);
+    r.e.moveLoop(0, -4.0);
+    render(r.e, 128);
+    CHECK(r.position() >= 0.0);
+    CHECK_THAT(phase(r.position()), WithinAbs(-0.4, 1.0e-6));
+    r.e.play(0);
+    CHECK(loudest(render(r.e, 4800)) > 0.1f);
+}
+
 TEST_CASE("Tocar en directo no produce chasquidos") {
     Rig r(110.0, 0.5);
     r.e.setPlatter(0, 0.1, 0.3);

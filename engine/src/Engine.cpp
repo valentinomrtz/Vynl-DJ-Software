@@ -367,7 +367,7 @@ void Engine::apply(const Command& command) noexcept {
             const double shift = command.value * channel.framesPerBeat;
             const double start = deck.loopStart() + shift, end = deck.loopEnd() + shift;
             if (start < 0.0 || end > static_cast<double>(deck.track()->frames())) break;
-            const double position = deck.position() + shift;
+            const double position = channel.inside(deck.position() + shift); // el cabezal puede estar fuera del loop
             deck.shiftLoop(start, end, position);
             break;
         }
