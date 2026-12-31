@@ -91,8 +91,7 @@ void requireMemory() {
     status.dwLength = sizeof(status);
     constexpr DWORDLONG needed = 3500ull << 20;
     if (GlobalMemoryStatusEx(&status) && status.ullAvailPhys < needed)
-        throw std::runtime_error("Hacen falta 3,5 GB de memoria libre y hay " + juce::String(static_cast<double>(status.ullAvailPhys >> 20) / 1024.0, 1).replace(".", ",").toStdString()
-                                 + ". Cierra algún programa");
+        throw std::runtime_error("Cierra algún programa: hacen falta 3,5 GB de memoria libre y hay " + juce::String(static_cast<double>(status.ullAvailPhys >> 20) / 1024.0, 1).replace(".", ",").toStdString());
 #endif
 }
 

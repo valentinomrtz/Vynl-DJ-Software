@@ -1,4 +1,5 @@
 #include "TrackLoader.h"
+#include "Language.h"
 #include <array>
 #include <cmath>
 #include <new>
@@ -47,7 +48,7 @@ void TrackLoader::load(const LocalTrack& meta, Callback callback) {
             }
         } catch (const std::bad_alloc&) {
             *result = {};
-            result->error = juce::String::fromUTF8("No hay memoria suficiente para cargar ") + meta.file.getFileName();
+            result->error = tr("No hay memoria suficiente para cargar ") + meta.file.getFileName();
         }
         juce::MessageManager::callAsync([result, callback] { callback(std::move(*result)); });
     });
@@ -56,7 +57,7 @@ void TrackLoader::load(const LocalTrack& meta, Callback callback) {
 LoadResult TrackLoader::decode(const juce::File& file) {
     const auto fail = [&file](const char* reason) {
         LoadResult r;
-        r.error = file.getFileName() + ": " + juce::String::fromUTF8(reason);
+        r.error = file.getFileName() + ": " + tr(reason);
         return r;
     };
 

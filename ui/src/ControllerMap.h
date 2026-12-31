@@ -11,11 +11,11 @@ enum class Command {
     play, cue, sync, keyLock, headphones, load, bendDown, bendUp, beatsBack, beatsForward,
     loop8th, loopQuarter, loopHalfBeat, loop1, loop2, loop4, loop8, loop16,
     hotCue1, hotCue2, hotCue3, hotCue4, hotCue5, hotCue6, hotCue7, hotCue8,
-    stemDrums, stemBass, stemMelody, stemVocals, fxAssign1, fxAssign2,
+    stemDrums, stemBass, stemMelody, stemVocals, swapDrums, swapBass, swapMelody, swapVocals, fxAssign1, fxAssign2,
     fx11, fx12, fx13, fx21, fx22, fx23,
     slip, quantize, reverse, censor, loopIn, loopOut, loopHalf, loopDouble, loopBack, loopForward,
     roll8, roll4, roll2, roll1, beatsBack16, beatsForward16, keyDown, keyUp, keyMatch,
-    listUp, listDown, folderOut, folderIn, jogScratch, jogSearch, zoomIn, zoomOut, layer, record,
+    listUp, listDown, folderOut, folderIn, jogScratch, jogSearch, zoomIn, zoomOut, nextView, layer, record,
     // Mandos con recorrido
     volume, high, mid, low, gain, filter, fxMix1, fxMix2, crossfader
 };

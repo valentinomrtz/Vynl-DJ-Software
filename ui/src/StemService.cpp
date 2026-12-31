@@ -1,9 +1,9 @@
 #include "StemService.h"
+#include "Language.h"
 #include <thread>
 #include "TrackLoader.h"
 
 namespace {
-juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 constexpr juce::int64 kMinFreeSpace = 1'000'000'000;
 }
 
@@ -31,11 +31,11 @@ void StemService::request(const juce::File& song, std::int64_t frames, std::shar
                 try {
                     *result = read(destination, frames);
                 } catch (const std::bad_alloc&) {
-                    error = "No hay memoria suficiente para los stems";
+                    error = tr("No hay memoria suficiente para los stems");
                 }
                 if (result->stems == nullptr && error.isEmpty()) {
                     destination.deleteFile(); // copia propia y dañada: se rehace al pedirla
-                    error = utf8("Los stems guardados no servían. Vuelve a separarlos");
+                    error = tr("Los stems guardados no servían. Vuelve a separarlos");
                 }
             }
         }
@@ -47,12 +47,12 @@ void StemService::request(const juce::File& song, std::int64_t frames, std::shar
 }
 
 juce::String StemService::separate(const juce::File& song, const juce::File& destination, const std::shared_ptr<Request>& request) {
-    if (cache_.createDirectory().failed()) return "No se puede crear la carpeta de stems";
-    if (cache_.getBytesFreeOnVolume() < kMinFreeSpace) return "Queda poco disco para guardar los stems";
+    if (cache_.createDirectory().failed()) return tr("No se puede crear la carpeta de stems");
+    if (cache_.getBytesFreeOnVolume() < kMinFreeSpace) return tr("Queda poco disco para guardar los stems");
     juce::ChildProcess process;
     if (!process.start(juce::StringArray{separator().getFullPathName(), "--separar", model().getFullPathName(),
                                          song.getFullPathName(), destination.getFullPathName()}, juce::ChildProcess::wantStdOut))
-        return "No se ha podido abrir el separador";
+        return tr("No se ha podido abrir el separador");
     // La lectura espera a que haya datos: otro hilo vigila si hay que cancelar.
     std::atomic<bool> finished{false};
     std::thread watch([&] {
@@ -76,7 +76,7 @@ juce::String StemService::separate(const juce::File& song, const juce::File& des
         const auto text = juce::String::fromUTF8(line.c_str());
         line.clear();
         if (text == "listo") done = true;
-        if (text.startsWith("error ")) error = text.substring(6);
+        if (text.startsWith("error ")) error = tr(text.substring(6));
         if (text.startsWith("progreso ") && !closing_) {
             const auto parts = juce::StringArray::fromTokens(text, " ", "");
             juce::MessageManager::callAsync([request, now = parts[1].getIntValue(), total = parts[2].getIntValue()] {
@@ -91,7 +91,7 @@ juce::String StemService::separate(const juce::File& song, const juce::File& des
         return {};
     }
     if (error.isNotEmpty()) return error;
-    return done ? juce::String() : utf8("El separador se ha cerrado antes de acabar");
+    return done ? juce::String() : tr("El separador se ha cerrado antes de acabar");
 }
 
 StemService::Result StemService::read(const juce::File& file, std::int64_t frames) {

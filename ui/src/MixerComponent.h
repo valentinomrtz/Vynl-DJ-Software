@@ -7,12 +7,11 @@ class MixerComponent : public juce::Component {
 public:
     explicit MixerComponent(vynl::Engine& engine);
     void refresh(int deck, const vynl::DeckState& state) { channels_[static_cast<size_t>(deck)]->meter.push(state.peak); }
-    // Para las controladoras; posiciones de 0 a 1.
-    void setVolume(int deck, float position) { channels_[static_cast<size_t>(deck)]->volume.setValue(position, juce::sendNotificationSync); }
-    void setEq(int deck, vynl::EqBand band, float position);
-    void setGain(int deck, float position) { channels_[static_cast<size_t>(deck)]->trim.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
-    void setFilter(int deck, float position) { channels_[static_cast<size_t>(deck)]->filter.setValue(2.0 * position - 1.0, juce::sendNotificationSync); }
-    void setCrossfader(float position) { crossfader_.setValue(position, juce::sendNotificationSync); }
+    // Para las controladoras.
+    enum class Control { volume, high, mid, low, gain, filter };
+    juce::Slider& control(int deck, Control which);
+    juce::Slider& crossfader() { return crossfader_; }
+    void setFastCrossfader(bool on); // corta en los extremos, para scratch
     // Si a este lado del crossfader se le oye.
     bool audible(int deck) const { return deck == 0 ? crossfader_.getValue() < 0.99 : crossfader_.getValue() > 0.01; }
     void toggleHeadphones(int deck);
@@ -30,4 +29,5 @@ private:
     };
     std::array<std::unique_ptr<Channel>, 2> channels_;
     Fader crossfader_;
+    bool fast_ = false, wide_ = false;
 };

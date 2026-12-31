@@ -112,6 +112,19 @@ void Cell::setBadge(const juce::String& badge, ColourSource colour) {
 }
 
 void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
+    if (tab_) {
+        const bool lit = getToggleState();
+        g.fillAll(lit ? theme::control : down || over ? theme::cell : theme::background);
+        g.setColour(!isEnabled() ? theme::faintText : lit ? theme::text : theme::dimText);
+        const float width = static_cast<float>(getWidth()) - 4.0f, wanted = juce::GlyphArrangement::getStringWidth(theme::label(11.0f), getButtonText());
+        g.setFont(theme::label(wanted > width ? std::max(8.5f, 11.0f * width / wanted) : 11.0f));
+        g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred, false);
+        if (lit) {
+            g.setColour(fill_ ? fill_() : theme::text);
+            g.fillRect(getLocalBounds().removeFromBottom(2));
+        }
+        return;
+    }
     const bool on = getToggleState();
     const auto area = getLocalBounds();
     auto base = on ? (fill_ ? fill_() : theme::text) : theme::cell;
@@ -125,12 +138,16 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
     auto space = area.toFloat();
     if (icon_ != Icon::none) {
         const bool alone = getButtonText().isEmpty();
-        const auto box = juce::Rectangle<float>(16.0f, 16.0f).withCentre({space.getCentreX() - (alone ? 0.0f : 13.0f), space.getCentreY()});
+        const auto box = juce::Rectangle<float>(16.0f, 16.0f).withCentre({space.getCentreX() - (alone ? 0.0f : 13.0f), space.getCentreY()}).reduced(getHeight() < 36 ? 1.5f : 0.0f);
         juce::Path path;
         if (icon_ == Icon::play) path.addTriangle(box.getX() + 1, box.getY(), box.getRight(), box.getCentreY(), box.getX() + 1, box.getBottom());
         if (icon_ == Icon::pause) {
-            path.addRectangle(box.getX() + 2, box.getY(), 4.0f, 16.0f);
-            path.addRectangle(box.getRight() - 6, box.getY(), 4.0f, 16.0f);
+            path.addRectangle(box.getX() + 2, box.getY(), 4.0f, box.getHeight());
+            path.addRectangle(box.getRight() - 6, box.getY(), 4.0f, box.getHeight());
+        }
+        if (icon_ == Icon::left || icon_ == Icon::right) {
+            path.addArrow({box.getX(), box.getCentreY(), box.getRight(), box.getCentreY()}, 1.8f, 8.0f, 6.0f);
+            if (icon_ == Icon::left) path.applyTransform(juce::AffineTransform::rotation(juce::MathConstants<float>::pi, box.getCentreX(), box.getCentreY()));
         }
         if (icon_ == Icon::headphones) {
             juce::Path band;
@@ -142,15 +159,16 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
         g.fillPath(path);
         space.setLeft(box.getRight() + 6.0f);
         if (!alone) {
-            g.setFont(theme::strong(14.0f));
+            g.setFont(theme::strong(getHeight() < 36 ? 12.5f : 14.0f));
             g.drawText(getButtonText(), space, juce::Justification::centredLeft);
         }
         return;
     }
     if (badge_.isNotEmpty()) {
         const bool caption = getButtonText().isNotEmpty() && space.getWidth() >= 54.0f; // si no cabe, basta el número
-        auto box = juce::Rectangle<float>(18.0f, 18.0f).withCentre({!caption ? space.getCentreX() : space.getX() + 14.0f, space.getCentreY()});
-        g.setFont(theme::strong(12.5f));
+        const float side = getHeight() < 36 ? 15.0f : 18.0f;
+        auto box = juce::Rectangle<float>(side, side).withCentre({!caption ? space.getCentreX() : space.getX() + 14.0f, space.getCentreY()});
+        g.setFont(theme::strong(side < 16.0f ? 11.0f : 12.5f));
         if (badgeColour_) {
             g.setColour(badgeColour_());
             g.fillRect(box);
@@ -161,16 +179,17 @@ void Cell::paintButton(juce::Graphics& g, bool over, bool down) {
         g.drawText(badge_, box, juce::Justification::centred);
         if (!caption) return;
         g.setColour(ink);
-        g.setFont(theme::label(11.5f));
+        g.setFont(theme::label(11.0f));
         g.drawText(getButtonText(), space.withTrimmedLeft(27.0f), juce::Justification::centredLeft);
         return;
     }
-    g.setFont(theme::strong(13.0f));
+    const float height = getHeight() < 36 ? 11.5f : 13.0f;
+    g.setFont(theme::strong(height));
     // En dos líneas si no cabe en una, y más estrecho antes que partir una palabra.
     const auto room = static_cast<float>(area.getWidth() - 6);
     float longest = 0.0f;
     for (const auto& word : juce::StringArray::fromTokens(getButtonText(), " ", ""))
-        longest = std::max(longest, juce::GlyphArrangement::getStringWidth(theme::strong(13.0f), word));
+        longest = std::max(longest, juce::GlyphArrangement::getStringWidth(theme::strong(height), word));
     if (longest > room) g.setFont(theme::label(juce::jlimit(9.5f, 11.5f, 14.5f * room / longest)));
     g.drawFittedText(getButtonText(), area.reduced(3, 0), juce::Justification::centred, 2, 0.85f);
 }
@@ -226,14 +245,56 @@ void StemCell::paint(juce::Graphics& g) {
     const bool on = getValue() > 0.0;
     g.fillAll(on ? theme::control : theme::cell);
     auto area = getLocalBounds();
-    const auto bar = area.removeFromBottom(4);
+    const auto bar = area.removeFromBottom(3);
     g.setColour(theme::gap);
     g.fillRect(bar);
     g.setColour(colour_());
     g.fillRect(bar.withWidth(juce::roundToInt(getValue() * bar.getWidth())));
     g.setColour(on ? theme::text : theme::faintText);
-    g.setFont(theme::label(12.5f));
+    g.setFont(theme::label(getHeight() < 36 ? 11.0f : 12.5f));
     g.drawText(label_, area, juce::Justification::centred);
+}
+
+void ViewButton::paintButton(juce::Graphics& g, bool over, bool) {
+    const bool on = getToggleState();
+    g.fillAll(on ? theme::control : over ? theme::cell : theme::background);
+    const auto box = getLocalBounds().toFloat().withSizeKeepingCentre(22.0f, 18.0f);
+    const auto a = on ? theme::decks[0].main : theme::dimText, b = on ? theme::decks[1].main : theme::dimText;
+    const auto rest = on ? theme::text : theme::faintText;
+    const auto block = [&](float x, float y, float w, float h, juce::Colour colour) {
+        g.setColour(colour);
+        g.fillRect(box.getX() + x, box.getY() + y, w, h);
+    };
+    if (view_ == 0) { // decks a los lados del mezclador
+        block(0, 0, 8, 10, a);
+        block(9, 0, 4, 10, rest);
+        block(14, 0, 8, 10, b);
+    } else if (view_ == 1 || view_ == 2) { // las ondas, una sobre otra
+        const float h = view_ == 1 ? 3.0f : 5.0f;
+        block(0, 0, 22, h, a);
+        block(0, h + 1, 22, h, b);
+        if (view_ == 1) {
+            block(0, 8, 8, 4, rest);
+            block(9, 8, 4, 4, rest);
+            block(14, 8, 8, 4, rest);
+        }
+    } else {
+        block(0, 0, 10.5f, 3, a);
+        block(11.5f, 0, 10.5f, 3, b);
+    }
+    for (float y = view_ == 0 ? 12.0f : view_ == 3 ? 5.0f : view_ == 1 ? 14.0f : 13.0f; y < 18.0f; y += 3.0f) block(0, y, 22, 1.5f, rest);
+}
+
+void retranslate(juce::Component& root, bool wasEnglish) {
+    const auto change = [wasEnglish](const juce::String& text) { return tr(wasEnglish ? lang::change(text, lang::toSpanish()) : text); };
+    for (auto* child : root.getChildren()) {
+        if (const auto title = child->getTitle(); title.isNotEmpty()) child->setTitle(change(title));
+        if (auto* button = dynamic_cast<juce::Button*>(child)) button->setButtonText(change(button->getButtonText()));
+        if (auto* knob = dynamic_cast<Knob*>(child)) knob->setLabel(change(knob->label()));
+        if (auto* stem = dynamic_cast<StemCell*>(child)) stem->setLabel(change(stem->label()));
+        retranslate(*child, wasEnglish);
+    }
+    root.repaint();
 }
 
 void Meter::push(float peak) {

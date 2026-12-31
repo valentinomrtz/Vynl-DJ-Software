@@ -77,6 +77,7 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
     juce::PropertiesFile settings(folder.getChildFile("VYNL.settings"), options);
     settings.setValue("gpu", false);
     settings.setValue("openAudio", false);
+    settings.setValue("language", "es");
     theme::Look look;
     theme::apply("acido", look);
     juce::LookAndFeel::setDefaultLookAndFeel(&look);
@@ -352,10 +353,14 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             for (const auto& control : ControllerDiagram::controls())
                 for (const auto& other : ControllerDiagram::controls())
                     if (&control != &other && control.area.intersects(other.area)) check(false, ("ajustes: se pisan " + control.name + " y " + other.name).toRawUTF8());
-            find<Cell>(app, "General")->onClick();
+            find<Cell>(app, "Mezcla")->onClick();
             find<Cell>(app, "Tempo hasta 16 %")->onClick();
             check(find<Fader>(app, "Tempo A")->getMaximum() == 16.0 && settings.getDoubleValue("tempoRange") == 16.0, "ajustes: recorrido del tempo");
-            snap(app, "ajustes-general.png");
+            snap(app, "ajustes-mezcla.png");
+            find<Cell>(app, "Biblioteca")->onClick();
+            snap(app, "ajustes-biblioteca.png");
+            find<Cell>(app, "Aspecto")->onClick();
+            snap(app, "ajustes-aspecto.png");
             find<Cell>(app, "Tempo hasta 10 %")->onClick();
             if (arguments.size() > 1) app.loadFile(0, juce::File(arguments[2]));
             frames(150);
@@ -379,6 +384,88 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             app.setSize(1280, 800);
             find<Cell>(app, "Cerrar ajustes")->onClick();
             check(!panel.isVisible(), "ajustes: se cierran");
+        }
+        { // distribuciones
+            const char* names[] = {"Vista: Clásica", "Vista: Ondas paralelas", "Vista: Con controladora", "Vista: Buscar música"};
+            const char* files[] = {"vista-clasica", "vista-paralela", "vista-controladora", "vista-musica"};
+            for (int v = 3; v >= 0; --v) {
+                find<ViewButton>(app, utf8(names[v]))->onClick();
+                for (const auto [w, h] : {std::pair(1280, 800), std::pair(1000, 600)}) {
+                    app.setSize(w, h);
+                    frames(4);
+                    snap(app, (juce::String(files[v]) + (w == 1000 ? "-1000.png" : ".png")).toRawUTF8());
+                    auto* list = find<juce::ListBox>(app, "Canciones");
+                    check(list->getHeight() >= 90 && app.getLocalBounds().contains(app.getLocalArea(list, list->getLocalBounds())), names[v]);
+                }
+                auto* a = find<WaveformView>(app, "Onda A");
+                auto* b = find<WaveformView>(app, "Onda B");
+                if (v == 1 || v == 2) check(a != nullptr && b != nullptr && a->getScreenX() == b->getScreenX() && a->getWidth() == b->getWidth(), "vistas: las ondas quedan alineadas");
+                if (v == 3) check(a == nullptr && b == nullptr, "vistas: sin ondas");
+                app.setSize(1280, 800);
+            }
+            check(find<WaveformView>(app, "Onda A") != nullptr && settings.getIntValue("view", -1) == 0, "vistas: se vuelve a la clásica y se recuerda");
+        }
+        { // tamaños e idioma
+            auto* play = find<Cell>(app, "Play A");
+            const int before = play->getHeight();
+            find<Cell>(app, utf8("Tamaño de los controles: Táctil"))->onClick();
+            frames(4);
+            check(play->getHeight() >= 44 && before < 36, "ajustes: controles para los dedos");
+            snap(app, "tactil.png");
+            app.setSize(1000, 600);
+            frames(4);
+            snap(app, "tactil-1000.png");
+            app.setSize(1280, 800);
+            find<Cell>(app, utf8("Tamaño de los controles: Compacto"))->onClick();
+            std::map<juce::Component*, juce::String> texts;
+            std::function<void(juce::Component&, const std::function<void(juce::Component&)>&)> each = [&](juce::Component& c, const std::function<void(juce::Component&)>& act) {
+                for (auto* child : c.getChildren()) { act(*child); each(*child, act); }
+            };
+            const auto textOf = [](juce::Component& c) {
+                auto* button = dynamic_cast<juce::Button*>(&c);
+                auto* knob = dynamic_cast<Knob*>(&c);
+                return c.getTitle() + "|" + (button != nullptr ? button->getButtonText() : knob != nullptr ? knob->label() : juce::String());
+            };
+            each(app, [&](juce::Component& c) { texts[&c] = textOf(c); });
+            find<Cell>(app, "Idioma: English")->onClick();
+            frames(4);
+            check(find<Cell>(app, "Open settings") != nullptr && find<Cell>(app, "Key lock A") != nullptr, "idioma: pasa al inglés sin reiniciar");
+            each(app, [&](juce::Component& c) {
+                const auto text = textOf(c);
+                if (dynamic_cast<juce::TextEditor*>(&c) == nullptr && !text.contains(utf8("Español")) && text != tr(text) ) check(false, ("idioma: sin traducir " + text).toRawUTF8());
+                if (text.containsAnyOf(utf8("áéíóúñ¿")) && !text.contains(utf8("Español"))) check(false, ("idioma: queda en español " + text).toRawUTF8());
+            });
+            snap(app, "ingles.png");
+            find<Cell>(app, "Open settings")->onClick();
+            for (const char* page : {"Appearance", "Mixing", "Library", "Controller"}) {
+                find<Cell>(app, page)->onClick();
+                snap(app, ("ingles-" + juce::String(page).toLowerCase() + ".png").toRawUTF8());
+            }
+            find<Cell>(app, "Close settings")->onClick();
+            find<Cell>(app, "Language: English")->onClick(); // tocar el puesto no hace nada
+            Cell* spanish = nullptr;
+            each(app, [&](juce::Component& c) { if (auto* cell = dynamic_cast<Cell*>(&c); cell != nullptr && cell->getButtonText() == utf8("Español")) spanish = cell; });
+            spanish->onClick();
+            int changed = 0;
+            each(app, [&](juce::Component& c) {
+                if (const auto it = texts.find(&c); it != texts.end() && it->second != textOf(c)) {
+                    ++changed;
+                    std::cout << "    " << it->second << " -> " << textOf(c) << std::endl;
+                }
+            });
+            check(changed == 0, "idioma: al volver al español todo queda como estaba");
+        }
+        { // enganche suave de los mandos
+            const auto send = [&](int value) { app.controller().handle(juce::MidiMessage(0xB0, 0x34, value)); };
+            auto* volume = find<Fader>(app, "Volumen A");
+            send(127);
+            volume->setValue(0.2, juce::sendNotificationSync); // con el ratón
+            send(120);
+            check(std::abs(volume->getValue() - 0.2) < 1e-9, "mandos: no salta");
+            send(10);
+            check(volume->getValue() < 0.1, "mandos: al pasar por el sitio se engancha");
+            send(127);
+            check(volume->getValue() > 0.99, "mandos: y ya lo sigue");
         }
         auto* folders = find<juce::ListBox>(app, "Carpetas");
         check(folders != nullptr && folders->isVisible(), "app: hay carpetas");
@@ -423,6 +510,7 @@ void testAudio(const juce::File& folder, const juce::StringArray& arguments) {
     settings.setValue("gpu", false);
     settings.setValue("recordings", folder.getChildFile("rec").getFullPathName());
     settings.setValue("historySeconds", 1.0);
+    settings.setValue("language", "es");
     theme::Look look;
     theme::apply("acido", look);
     juce::LookAndFeel::setDefaultLookAndFeel(&look);
@@ -510,6 +598,7 @@ void testStems(const juce::File& folder, const juce::StringArray& arguments, con
     settings.setValue("gpu", false);
     settings.setValue("openAudio", false);
     settings.setValue("stemsFolder", tools);
+    settings.setValue("language", "es");
     settings.setValue("stemsCache", folder.getChildFile("stems").getFullPathName());
     theme::Look look;
     theme::apply("acido", look);
@@ -555,6 +644,21 @@ void testStems(const juce::File& folder, const juce::StringArray& arguments, con
         find<StemCell>(app, utf8("BATERÍA A"))->setValue(0.0, juce::sendNotificationSync);
         frames(4);
         snap(app, "stems-onda-sin-bateria.png");
+        { // pasar un stem de un deck al otro
+            app.loadFile(1, song);
+            auto* mine = find<StemCell>(app, "BAJO A");
+            auto* theirs = find<StemCell>(app, "BAJO B");
+            find<Cell>(app, "Pads STEMS B")->onClick();
+            for (int i = 0; i < 300 && !theirs->isVisible(); ++i) frames(5);
+            auto* pass = find<Cell>(app, "Pasar al otro deck: BAJO A");
+            theirs->setValue(0.0, juce::sendNotificationSync);
+            pass->onClick();
+            check(mine->getValue() == 0.0 && theirs->getValue() == 1.0, "stems: el bajo pasa al otro deck");
+            frames(3);
+            snap(app, "stems-pasar.png");
+            pass->onClick();
+            check(mine->getValue() == 1.0 && theirs->getValue() == 0.0, "stems: y vuelve");
+        }
         // Preparar varias: la que ya está no se repite, y se puede parar a medias.
         auto* search = find<juce::TextEditor>(app, "Buscar");
         auto* prepare = [&] {

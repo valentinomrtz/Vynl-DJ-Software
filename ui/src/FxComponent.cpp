@@ -16,17 +16,17 @@ const vynl::FxInfo* byName(const juce::String& name) {
 }
 
 FxComponent::Slot::Slot(const juce::String& place)
-    : amount("", juce::String::fromUTF8("Parámetro del efecto ") + place, neutral(), 0.0, 0.5, 1.0) {
-    on.setTitle("Efecto " + place);
+    : amount("", tr("Parámetro del efecto ") + place, neutral(), 0.0, 0.5, 1.0) {
+    on.setTitle(tr("Efecto ") + place);
     on.setClickingTogglesState(true);
-    list.setTitle("Elegir efecto " + place);
+    list.setTitle(tr("Elegir efecto ") + place);
 }
 
 FxComponent::Unit::Unit(int index)
-    : mix("FX " + juce::String(index + 1), "Mezcla de FX " + juce::String(index + 1), neutral(), 0.0, 0.5, 1.0) {
+    : mix("FX " + juce::String(index + 1), tr("Mezcla de FX ") + juce::String(index + 1), neutral(), 0.0, 0.5, 1.0) {
     for (size_t d = 0; d < 2; ++d) {
         assign[d].setButtonText(d == 0 ? "A" : "B");
-        assign[d].setTitle("FX " + juce::String(index + 1) + " en " + (d == 0 ? "A" : "B"));
+        assign[d].setTitle("FX " + juce::String(index + 1) + tr(" en ") + (d == 0 ? "A" : "B"));
         assign[d].setFillWhenOn([d] { return theme::decks[d].main; });
         assign[d].setClickingTogglesState(true);
     }
@@ -78,7 +78,7 @@ void FxComponent::choose(int u, int s, vynl::FxType type) {
     slot.type = type;
     engine_.setFxType(u, s, type);
     slot.on.setButtonText(info.name);
-    slot.amount.setLabel(juce::String::fromUTF8(info.knob));
+    slot.amount.setLabel(tr(info.knob));
     slot.amount.setDoubleClickReturnValue(true, info.initial);
     slot.amount.setValue(info.initial, juce::dontSendNotification);
     slot.amount.onValueChange();
@@ -103,13 +103,21 @@ void FxComponent::showMenu(int u, int s) {
             inColumn = 0;
         }
         inColumn += height;
-        menu.addSectionHeader(juce::String::fromUTF8(family));
+        menu.addSectionHeader(tr(family));
         for (const auto* info : members) menu.addItem(static_cast<int>(info->type) + 1, info->name, true, info->type == slot.type);
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(slot.list).withStandardItemHeight(34),
         [safe = SafePointer(this), u, s](int chosen) {
             if (safe != nullptr && chosen > 0) safe->choose(u, s, static_cast<vynl::FxType>(chosen - 1));
         });
+}
+
+void FxComponent::rename() {
+    for (auto& unit : units_)
+        for (auto& slot : unit->slots) {
+            slot->on.setButtonText(infoOf(slot->type).name);
+            slot->amount.setLabel(tr(infoOf(slot->type).knob));
+        }
 }
 
 void FxComponent::save() {

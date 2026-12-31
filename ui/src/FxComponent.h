@@ -13,7 +13,8 @@ public:
     bool isOn(int unit, int slot) const { return units_[static_cast<size_t>(unit)]->slots[static_cast<size_t>(slot)]->on.getToggleState(); }
     void toggleAssign(int unit, int deck) { flip(units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)]); }
     bool assigned(int unit, int deck) const { return units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)].getToggleState(); }
-    void setMix(int unit, float position) { units_[static_cast<size_t>(unit)]->mix.setValue(position, juce::sendNotificationSync); }
+    juce::Slider& mix(int unit) { return units_[static_cast<size_t>(unit)]->mix; }
+    void rename(); // los nombres de los efectos no se traducen, sus mandos sí
     void paint(juce::Graphics& g) override;
     void resized() override;
 
@@ -35,6 +36,7 @@ private:
         cell.onClick();
     }
     void showMenu(int unit, int slot);
+
     void save();
 
     vynl::Engine& engine_;

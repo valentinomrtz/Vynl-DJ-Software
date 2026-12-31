@@ -8,6 +8,11 @@
 namespace theme {
 inline juce::Colour gap, background, panel, cell, control, high, text, dimText, faintText, play, cue, error;
 
+// Tamaño de los controles: para ratón o controladora, medio, o para los dedos.
+enum class Density { compact, medium, touch };
+inline Density density = Density::compact;
+inline int size(int compact, int medium, int touch) { return density == Density::compact ? compact : density == Density::medium ? medium : touch; }
+
 struct DeckColours {
     juce::Colour main, dark, light;
 };

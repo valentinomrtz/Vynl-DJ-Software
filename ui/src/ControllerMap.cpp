@@ -1,4 +1,5 @@
 #include "ControllerMap.h"
+#include "Language.h"
 
 namespace {
 constexpr auto kButtonsKey = "hercules.buttons";
@@ -60,6 +61,10 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::stemBass, "bajo", "Bajo", "Stems", true, false},
         {C::stemMelody, "melodia", "Melodía", "Stems", true, false},
         {C::stemVocals, "voz", "Voz", "Stems", true, false},
+        {C::swapDrums, "pasabateria", "Pasar la batería", "Stems", true, false},
+        {C::swapBass, "pasabajo", "Pasar el bajo", "Stems", true, false},
+        {C::swapMelody, "pasamelodia", "Pasar la melodía", "Stems", true, false},
+        {C::swapVocals, "pasavoz", "Pasar la voz", "Stems", true, false},
         {C::fxAssign1, "fx1deck", "FX 1 en este deck", "Efectos", true, false},
         {C::fxAssign2, "fx2deck", "FX 2 en este deck", "Efectos", true, false},
         {C::fx11, "fx11", "Efecto 1.1", "Efectos", false, false},
@@ -76,6 +81,7 @@ const std::vector<CommandInfo>& commandCatalog() {
         {C::jogSearch, "buscar", "Buscar con el jog", "General", false, false},
         {C::zoomIn, "acercar", "Acercar la onda", "General", false, false},
         {C::zoomOut, "alejar", "Alejar la onda", "General", false, false},
+        {C::nextView, "vista", "Cambiar de vista", "General", false, false},
         {C::layer, "capa", "Segunda función", "General", false, false},
         {C::record, "grabar", "Grabar", "General", false, false},
         {C::volume, "volumen", "Volumen", "Mezclador", true, true},
@@ -97,7 +103,7 @@ const CommandInfo& infoOf(Command command) {
 
 juce::String describe(const Binding& b) {
     const auto& info = infoOf(b.command);
-    return juce::String::fromUTF8(info.name) + (info.deck ? (b.deck == 0 ? ", deck A" : ", deck B") : "");
+    return tr(info.name) + (info.deck ? (b.deck == 0 ? ", deck A" : ", deck B") : "");
 }
 
 const std::map<ControllerMap::Key, Binding>& ControllerMap::initial() {

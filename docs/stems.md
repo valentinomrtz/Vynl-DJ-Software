@@ -8,6 +8,8 @@ Batería, bajo, melodía y voz de cada canción, con nivel propio en los dos dec
 - El resultado se guarda: la próxima vez los stems aparecen solos al cargarla.
 - Tocar un stem lo quita o lo pone; arrastrar de lado regula su nivel. Al cargar otra canción vuelven al máximo.
 - La onda ampliada muestra solo los stems que suenan. La vista general sigue mostrando la mezcla completa.
+- La flecha junto a cada stem lo pasa al otro deck: aquí se calla y allí suena. Otro toque lo devuelve. Con
+  CUANT y sonando, espera al siguiente golpe. Los dos decks necesitan sus stems. Se puede asignar a la controladora.
 - **Preparar stems**, en la biblioteca, separa las canciones de la lista que se está viendo (una carpeta o
   una búsqueda, hasta 100), de una en una. El mismo botón lo para; lo ya hecho se conserva.
 - Una **S** junto al BPM señala las canciones que ya los tienen.

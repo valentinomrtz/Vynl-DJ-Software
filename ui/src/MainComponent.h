@@ -43,7 +43,8 @@ private:
     void openAudio();
     void connectController();
     void run(const Binding& binding, bool down);
-    void turn(const Binding& binding, float position);
+    void turn(int control, const Binding& binding, float position);
+    juce::Slider* sliderFor(const Binding& binding);
     bool lit(const Binding& binding) const;
     void updateLights();
     void updateHistory();
@@ -54,7 +55,9 @@ private:
     void chooseOutputs();
     void showDevice(const juce::String& text, bool failed);
 
-    void chooseProfile(int index);
+    void apply(const juce::String& key); // un ajuste recién cambiado
+    void setView(int view);
+    void layoutDecks(juce::Rectangle<int> area, int mixer);
     void toggleRecording();
     void stopRecording(const juce::String& reason = {});
     void checkRecording();
@@ -86,7 +89,13 @@ private:
     juce::uint32 noticeUntil_ = 0;
     juce::String deviceText_, clock_;
     bool deviceFailed_ = false;
-    juce::ComboBox profile_;
+    std::array<ViewButton, 4> views_{ViewButton(0), ViewButton(1), ViewButton(2), ViewButton(3)};
+    int view_ = 0;
+    struct Hold { double last = -1.0, sent = -1.0; const juce::Slider* slider = nullptr; };
+    std::map<int, Hold> holds_; // dónde está cada mando físico
+    bool softTakeover_ = true;
+    int maxFps_ = 0;
+    double lastFrame_ = 0.0;
     SourcesComponent sources_;
     std::vector<juce::File> toPrepare_;
     size_t prepared_ = 0;

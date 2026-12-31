@@ -87,6 +87,21 @@ prototipo sea idéntica.
 
 `barra · FX y reloj máster · deck A | mezclador | deck B · árbol y tabla`
 
+Cuatro distribuciones, en la barra superior o en Ajustes, Aspecto:
+
+| Vista | Qué enseña |
+|---|---|
+| Clásica | Cada deck con su onda, a los lados del mezclador |
+| Ondas paralelas | Las dos ondas a todo el ancho, una sobre otra y alineadas; decks y mezclador debajo |
+| Con controladora | Ondas grandes y pads; el mezclador, los efectos y el transporte los lleva la mesa |
+| Buscar música | Decks reducidos a mapa y transporte, y la lista muy ampliada |
+
+Tres tamaños de controles (`theme::size`): compacto, el inicial, para ratón o controladora; mediano; y táctil,
+con 44 px de alto. Los modos de los pads son pestañas pequeñas con una raya de color, sin relleno.
+
+Los textos se escriben en español con `tr()` y se traducen con `ui/src/English.inc`; el idioma cambia sin
+reiniciar. `tests/comprobar_idiomas.py` falla si falta alguno.
+
 - Decks en espejo, con el tempo pegado al mezclador.
 - Forma de onda por bandas: graves oscuros detrás, medios en el color del deck, agudos casi blancos
   delante, separados por un filo oscuro. Cada banda se ajusta al nivel habitual de la canción.
@@ -116,7 +131,7 @@ prototipo sea idéntica.
 | Biblioteca ampliada | Decks reducidos a su cabecera |
 | < 760 px de ancho | Una vista cada vez, navegación abajo |
 
-Zona táctil: 44 px como objetivo. Excepciones: los loops miden 42 px a 1024 px de ancho, y las
+Zona táctil, con el tamaño «Táctil»: 44 px como objetivo. Excepciones: los loops miden 42 px a 1024 px de ancho, y las
 pistas de los faders son más estrechas (40 px, o 27 px a 1024), aunque el recorrido es largo.
 
 ## Movimiento

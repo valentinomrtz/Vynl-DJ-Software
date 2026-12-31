@@ -19,12 +19,50 @@ public:
     }
 };
 
+// Qué partes del deck se ven y dónde va su onda, según la distribución de la pantalla.
+struct DeckView {
+    enum class Wave { inside, outside, none };
+    Wave wave = Wave::inside;
+    bool transport = true, pads = true, tempo = true;
+};
+
+class DeckComponent;
+
+// La onda ampliada con sus botones. Puede ir dentro del deck o suelta, a todo el ancho.
+class WavePane : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget {
+public:
+    WavePane(DeckComponent& deck, WaveformView& wave, Cell& out, Cell& in);
+    void setAlone(bool alone) { alone_ = alone; resized(); }
+    void resized() override;
+    void paint(juce::Graphics& g) override;
+    // Soltar una canción aquí es soltarla en el deck.
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+    void fileDragEnter(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails& details) override;
+    void itemDragExit(const SourceDetails& details) override;
+
+private:
+    DeckComponent& deck_;
+    WaveformView& wave_;
+    Cell &out_, &in_;
+    bool alone_ = false;
+};
+
 class DeckComponent : public juce::Component, public juce::FileDragAndDropTarget,
                       public juce::DragAndDropTarget {
 public:
     DeckComponent(vynl::Engine& engine, TrackLoader& loader, CueStore& cues, GridStore& grids, StemService& stems, int deck);
     ~DeckComponent() override { if (stemRequest_ != nullptr) stemRequest_->cancelled = true; }
-    void setOther(const DeckComponent& other) { other_ = &other; }
+    void setOther(DeckComponent& other) { other_ = &other; }
+    void setView(const DeckView& view); // si la onda va fuera, la coloca quien llama
+    WavePane& wavePane() { return wavePane_; }
+    int index() const { return deck_; }
+    int neededHeight() const; // sin contar la onda ampliada
+    void languageChanged();
 
     void load(const LocalTrack& track);
     void togglePlay();
@@ -68,6 +106,14 @@ public:
     void toggleKeyLock();
     bool keyLocked() const { return keyLock_.getToggleState(); }
     void toggleStem(size_t index);
+    void swapStem(size_t index); // lo pasa al otro deck, o lo recupera; con cuantizar, en el siguiente golpe
+    bool stemsReady() const { return stemsReady_; }
+    // Ajustes
+    void setTimeLeft(bool left) { timeLeft_ = left; shownTime_.clear(); }
+    enum class StartAt { beginning, firstBeat, firstCue };
+    void setStartAt(StartAt at) { startAt_ = at; }
+    void setAutoStems(bool on) { autoStems_ = on; }
+    void setBendAmount(double percent) { bendAmount_ = percent / 100.0; }
     void stemsPrepared(const juce::File& song); // si es la puesta, los carga
 
     const vynl::DeckState& state() const { return state_; }
@@ -120,6 +166,7 @@ private:
     void setKeyShift(int semitones);
     void requestStems();
     void stemButton();
+    void doSwap(size_t index);
     void showStems(const juce::String& text);
     bool requireAudio();
     void showStatus(const juce::String& text, bool isError);
@@ -133,11 +180,16 @@ private:
     GridStore& grids_;
     StemService& stems_;
     std::shared_ptr<StemService::Request> stemRequest_; // en curso para el track puesto
-    bool stemsReady_ = false;
+    bool stemsReady_ = false, timeLeft_ = true, autoStems_ = false;
+    StartAt startAt_ = StartAt::beginning;
+    double bendAmount_ = 0.04;
+    int pendingSwap_ = -1;
+    double swapBeat_ = 0.0; // el golpe en el que se hará
     juce::uint32 stemsStarted_ = 0;
     const int deck_;
     const bool mirrored_; // el deck B, con el tempo pegado al mezclador
-    const DeckComponent* other_ = nullptr;
+    DeckComponent* other_ = nullptr;
+    DeckView view_;
 
     std::shared_ptr<const LoadedTrack> track_;
     LocalTrack meta_; // la del track puesto, con la rejilla corregida
@@ -176,9 +228,11 @@ private:
     HeaderTap keyTap_, gridTap_;
     std::array<Cell, 8> hotCues_, pads_;
     std::array<Cell, 5> modes_;
-    Cell slip_{"SLIP"}, quantize_{"CUANT"}, reverse_{"REV"};
+    Cell slip_{"SLIP"}, quantize_{tr("CUANT")}, reverse_{"REV"};
     Fader tempo_;
     Cell stemButton_;
     std::array<std::unique_ptr<StemCell>, vynl::kStems> stemCells_;
+    std::array<Cell, vynl::kStems> swaps_;
+    WavePane wavePane_{*this, detail_, zoomOut_, zoomIn_};
     juce::Rectangle<int> loopRow_, stemRow_, header_, phase_, tempoText_;
 };

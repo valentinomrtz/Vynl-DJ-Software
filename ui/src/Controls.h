@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Language.h"
 #include "Theme.h"
 
 // Controles dibujados según DESIGN.md. El color se pide al dibujar para que el cambio de
@@ -10,6 +11,7 @@ class Knob : public juce::Slider {
 public:
     Knob(const juce::String& label, const juce::String& accessibleName, ColourSource colour, double low, double reset, double high);
     void setLabel(const juce::String& label) { label_ = label; repaint(); }
+    const juce::String& label() const { return label_; }
     void paint(juce::Graphics& g) override;
 
 private:
@@ -39,11 +41,13 @@ private:
 // Botón plano. Con el color de relleno, el texto pasa a negro.
 class Cell : public juce::Button {
 public:
-    enum class Icon { none, play, pause, headphones };
+    enum class Icon { none, play, pause, headphones, left, right };
 
     explicit Cell(const juce::String& text = {}, ColourSource colour = {});
     void setIcon(Icon icon);
     void setFillWhenOn(ColourSource colour) { fill_ = std::move(colour); }
+    // Pestaña: texto pequeño y, encendida, una raya de color en vez del relleno.
+    void setTab() { tab_ = true; }
     // Distintivo numerado de los hot cues.
     void setBadge(const juce::String& badge, ColourSource colour);
 
@@ -59,7 +63,7 @@ private:
     ColourSource colour_, fill_, badgeColour_;
     juce::String badge_;
     Icon icon_ = Icon::none;
-    bool held_ = false;
+    bool held_ = false, tab_ = false;
 };
 
 // Nivel de un stem: tocar lo quita o lo pone, arrastrar de lado lo regula.
@@ -71,6 +75,8 @@ public:
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseDoubleClick(const juce::MouseEvent&) override {}
+    void setLabel(const juce::String& label) { label_ = label; repaint(); }
+    const juce::String& label() const { return label_; }
 
 private:
     juce::String label_;
@@ -78,6 +84,19 @@ private:
     double before_ = 1.0, last_ = 1.0; // al pulsar, y el que vuelve al ponerlo
     bool dragging_ = false;
 };
+
+// Elige una distribución de la pantalla; dibuja un croquis de ella.
+class ViewButton : public juce::Button {
+public:
+    explicit ViewButton(int view) : juce::Button({}), view_(view) { setWantsKeyboardFocus(false); }
+    void paintButton(juce::Graphics& g, bool over, bool down) override;
+
+private:
+    const int view_;
+};
+
+// Cambia al idioma elegido todo lo que ya está en pantalla.
+void retranslate(juce::Component& root, bool wasEnglish);
 
 class Meter : public juce::Component {
 public:

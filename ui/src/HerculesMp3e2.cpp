@@ -1,4 +1,5 @@
 #include "HerculesMp3e2.h"
+#include "Language.h"
 
 namespace {
 constexpr int kNotes = 0x30;
@@ -36,7 +37,7 @@ void HerculesMp3e2::look() {
     input_ = juce::MidiInput::openDevice(found->identifier, this);
     if (input_ == nullptr) {
         failedId_ = found->identifier; // no insistir ni repetir el aviso hasta que se reconecte
-        if (onConnection) onConnection(false, juce::String::fromUTF8("La Hercules está ocupada por otro programa. Ciérralo y vuelve a conectarla"));
+        if (onConnection) onConnection(false, tr("La Hercules está ocupada por otro programa. Ciérralo y vuelve a conectarla"));
         return;
     }
     id_ = found->identifier;

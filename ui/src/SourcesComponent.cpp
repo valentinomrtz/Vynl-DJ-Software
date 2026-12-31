@@ -6,21 +6,24 @@
 namespace {
 juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 
-constexpr int kLoadCell = 46; // zona táctil de A y de B en cada fila
+int loadCell() { return theme::size(34, 40, 46); } // zona de A y de B en cada fila
+
+float rowText() { return theme::density == theme::Density::compact ? 12.5f : 14.0f; }
 
 juce::String duration(double seconds) {
     const int s = juce::roundToInt(seconds);
     return s > 0 ? juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2) : juce::String();
 }
 
-juce::String songs(size_t count) { return juce::String(count) + (count == 1 ? utf8(" canción") : juce::String(" canciones")); }
+juce::String songs(size_t count) { return juce::String(count) + (count == 1 ? tr(" canción") : tr(" canciones")); }
 }
 
 SourcesComponent::SourcesComponent(const juce::File& collection, const juce::File& music) {
     const char* fields[] = {"Todo", "Título", "Artista"};
     for (int i = 0; i < 3; ++i) {
-        fields_[i].setButtonText(utf8(fields[i]));
-        fields_[i].setTitle(utf8(i == 0 ? "Buscar en título y artista" : i == 1 ? "Buscar solo en el título" : "Buscar solo en el artista"));
+        fields_[i].setButtonText(tr(fields[i]));
+        fields_[i].setTitle(tr(i == 0 ? "Buscar en título y artista" : i == 1 ? "Buscar solo en el título" : "Buscar solo en el artista"));
+        fields_[i].setTab();
         fields_[i].setToggleState(i == 0, juce::dontSendNotification);
         fields_[i].onClick = [this, i] {
             for (int k = 0; k < 3; ++k) fields_[k].setToggleState(k == i, juce::dontSendNotification);
@@ -28,17 +31,19 @@ SourcesComponent::SourcesComponent(const juce::File& collection, const juce::Fil
         };
         addAndMakeVisible(fields_[i]);
     }
-    clear_.setButtonText(utf8("×"));
-    clear_.setTitle(utf8("Borrar la búsqueda"));
+    clear_.setButtonText(tr("×"));
+    clear_.setTitle(tr("Borrar la búsqueda"));
     clear_.onClick = [this] { clearSearch(); };
 
     folderModel_.count = [this] { return static_cast<int>(visibleFolders_.size()); };
     folderModel_.name = [this](int row) {
         if (!juce::isPositiveAndBelow(row, visibleFolders_.size()) || library_ == nullptr) return juce::String();
         const int f = visibleFolders_[static_cast<size_t>(row)];
-        if (f == kHistory) return juce::String("Historial");
+        if (f == kHistory) return tr("Historial");
         if (f <= kSession) return history_->sessions()[static_cast<size_t>(sessionOf(f))].entries.front().time.formatted("%d/%m/%Y, %H:%M");
-        return f < 0 ? juce::String("Todas") : utf8(library_->folders[static_cast<size_t>(f)].name.c_str());
+        if (f < 0) return tr("Todas");
+        const auto name = utf8(library_->folders[static_cast<size_t>(f)].name.c_str());
+        return library_->folders[static_cast<size_t>(f)].parent < 0 ? tr(name) : name;
     };
     folderModel_.selected = [](int) {};
     folderModel_.clicked = [this](int row, const juce::MouseEvent&) { openFolder(row); };
@@ -57,16 +62,15 @@ SourcesComponent::SourcesComponent(const juce::File& collection, const juce::Fil
     trackModel_.dragged = [this](int row) { return dragDescription(row); };
     trackModel_.clicked = [this](int row, const juce::MouseEvent& e) {
         const int fromRight = trackBox_.getVisibleRowWidth() - e.x;
-        if (fromRight < 2 * kLoadCell) loadRow(row, fromRight < kLoadCell ? 1 : 0);
+        if (fromRight < 2 * loadCell()) loadRow(row, fromRight < loadCell() ? 1 : 0);
     };
     folderBox_.setModel(&folderModel_);
     trackBox_.setModel(&trackModel_);
-    folderBox_.setTitle("Carpetas");
-    trackBox_.setTitle("Canciones");
-    folderBox_.setRowHeight(40);
-    trackBox_.setRowHeight(40);
+    folderBox_.setTitle(tr("Carpetas"));
+    trackBox_.setTitle(tr("Canciones"));
+    densityChanged();
 
-    search_.setTitle("Buscar");
+    search_.setTitle(tr("Buscar"));
     search_.setFont(theme::body(15.0f));
     search_.setJustification(juce::Justification::centredLeft);
     search_.onTextChange = [this] { filterLocal(); };
@@ -84,9 +88,9 @@ SourcesComponent::SourcesComponent(const juce::File& collection, const juce::Fil
         std::vector<juce::File> songs;
         for (int row = 0; row < static_cast<int>(rows_.size()); ++row)
             if (const auto* track = localTrack(row); track != nullptr && !stemsReadyFor(track->file)) songs.push_back(track->file);
-        if (songs.empty()) return status(utf8("Los stems de esta lista ya están listos"));
+        if (songs.empty()) return status(tr("Los stems de esta lista ya están listos"));
         // Cada una tarda casi lo que dura y ocupa unos 30 MB.
-        if (songs.size() > 100) return status(utf8("Son demasiadas: elige una carpeta o busca hasta quedarte con 100 o menos"), true);
+        if (songs.size() > 100) return status(tr("Son demasiadas: elige una carpeta o busca hasta quedarte con 100 o menos"), true);
         onPrepareStems(std::move(songs));
     };
     addChildComponent(prepare_);
@@ -95,7 +99,7 @@ SourcesComponent::SourcesComponent(const juce::File& collection, const juce::Fil
     addChildComponent(clear_);
     for (auto* c : std::initializer_list<juce::Component*>{&folderBox_, &trackBox_, &search_, &status_, &compatible_}) addAndMakeVisible(c);
     lookAndFeelChanged();
-    status(utf8("Leyendo la colección de Traktor..."));
+    status(tr("Leyendo la colección de Traktor..."));
     collectionFile_ = collection;
     loadLibrary(collection, music);
 }
@@ -108,7 +112,7 @@ void SourcesComponent::loadLibrary(const juce::File& file, const juce::File& mus
             if (file == juce::File()) throw std::runtime_error("No se ha encontrado ninguna colección de Traktor.");
             library->collection = traktor::read(file);
         } catch (const std::runtime_error& e) {
-            error = utf8(e.what());
+            error = tr(e.what());
         }
         addFolder(library->collection, music);
         if (!library->collection.tracks.empty()) error.clear();
@@ -230,7 +234,7 @@ void SourcesComponent::drawFolder(int row, juce::Graphics& g, int w, int h, bool
     }
     const int text = left + 16;
     g.setColour(ink);
-    g.setFont(f > kSession && (folder == nullptr || folder->depth == 0) ? theme::strong(14.0f) : theme::body(14.0f));
+    g.setFont(f > kSession && (folder == nullptr || folder->depth == 0) ? theme::strong(rowText()) : theme::body(rowText()));
     g.drawText(folderModel_.name(row), text, 0, w - text - 56, h, juce::Justification::centredLeft);
     g.setColour(dim);
     g.setFont(theme::body(13.0f));
@@ -258,7 +262,7 @@ juce::ScaledImage SourcesComponent::TrackList::createSnapshotOfRows(const juce::
     g.addTransform(juce::AffineTransform::scale(2.0f));
     g.fillAll(theme::text);
     g.setColour(juce::Colours::black);
-    g.setFont(theme::strong(14.0f));
+    g.setFont(theme::strong(rowText()));
     g.drawText(name, 10, 0, 260, 34, juce::Justification::centredLeft);
     return {image, 2.0};
 }
@@ -274,7 +278,7 @@ void SourcesComponent::filterLocal() {
     const auto near = reference && compatible_.getToggleState() ? reference() : Reference{};
     if (compatible_.getToggleState() && near.bpm <= 0.0) {
         compatible_.setToggleState(false, juce::dontSendNotification);
-        return status(utf8("Carga antes un track con BPM para buscar compatibles"), true);
+        return status(tr("Carga antes un track con BPM para buscar compatibles"), true);
     }
     const std::vector<int>* inside = juce::isPositiveAndBelow(folder_, library_->folders.size()) ? &library_->folders[static_cast<size_t>(folder_)].tracks : nullptr;
     int elsewhere = 0;
@@ -302,10 +306,10 @@ void SourcesComponent::filterLocal() {
     trackBox_.repaint();
     trackBox_.scrollToEnsureRowIsOnscreen(0);
     auto text = songs(rows_.size());
-    if (rows_.empty() && typed.isNotEmpty()) text = elsewhere > 0 ? utf8("Nada en esta carpeta; ") + juce::String(elsewhere) + " en las otras" : juce::String("Nada con ese nombre");
-    else if (found.approximate) text << (rows_.size() == 1 ? " parecida" : " parecidas");
+    if (rows_.empty() && typed.isNotEmpty()) text = elsewhere > 0 ? tr("Nada en esta carpeta; ") + juce::String(elsewhere) + tr(" en las otras") : tr("Nada con ese nombre");
+    else if (found.approximate) text << tr(rows_.size() == 1 ? " parecida" : " parecidas");
     if (const int missing = library_->collection.missing; missing > 0 && typed.isEmpty() && inside == nullptr && session < 0 && near.bpm <= 0.0)
-        text << utf8(". Otras ") << missing << utf8(" de Traktor ya no están en el disco");
+        text << tr(". Otras ") << missing << tr(" de Traktor ya no están en el disco");
     status(text);
     updateSearch();
 }
@@ -398,7 +402,7 @@ void SourcesComponent::setHistory(const History& history) {
 void SourcesComponent::setPreparing(int done, int total) {
     preparing_ = total > 0;
     prepare_.setToggleState(preparing_, juce::dontSendNotification);
-    prepare_.setButtonText(preparing_ ? "Parar " + juce::String(done + 1) + "/" + juce::String(total) : juce::String("Preparar stems"));
+    prepare_.setButtonText(preparing_ ? tr("Parar ") + juce::String(done + 1) + "/" + juce::String(total) : tr("Preparar stems"));
 }
 
 bool SourcesComponent::stemsReadyFor(const juce::File& file) {
@@ -431,11 +435,11 @@ struct Columns {
 };
 Columns columnsFor(int width) {
     Columns c{};
-    c.end = width - 2 * kLoadCell - 2;
-    c.genre = width < 1100 ? c.end : c.end - 190;
-    c.time = c.genre - 62;
-    c.key = c.time - 50;
-    c.bpm = c.key - 72;
+    c.end = width - 2 * loadCell() - 2;
+    c.genre = width < 960 ? c.end : c.end - 150;
+    c.time = c.genre - 58;
+    c.key = c.time - 46;
+    c.bpm = c.key - 58;
     c.title = 14;
     c.artist = c.title + (c.bpm - c.title) * 58 / 100;
     return c;
@@ -459,7 +463,7 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
     };
     int left = c.title;
     if (row.when.isNotEmpty()) {
-        text(row.when, left, left + 60, theme::dimText, theme::body(14.0f));
+        text(row.when, left, left + 60, theme::dimText, theme::body(rowText()));
         left += 52;
     }
     for (size_t d = 0; d < 2; ++d) {
@@ -473,9 +477,9 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
         left += 23;
     }
     // Lo que ya ha sonado hoy queda apagado, para no repetir.
-    const bool played = track != nullptr && row.when.isEmpty() && history_ != nullptr && history_->playedNow(track->file);
-    text(row.title, left, c.artist, !played && track != nullptr ? theme::text : theme::dimText, theme::strong(14.0f));
-    text(row.artist, c.artist, c.bpm - 24, theme::dimText, theme::body(14.0f));
+    const bool played = track != nullptr && row.when.isEmpty() && dimPlayed_ && history_ != nullptr && history_->playedNow(track->file);
+    text(row.title, left, c.artist, !played && track != nullptr ? theme::text : theme::dimText, theme::strong(rowText()));
+    text(row.artist, c.artist, c.bpm - 24, theme::dimText, theme::body(rowText()));
     if (track != nullptr && stemsReadyFor(track->file)) {
         const juce::Rectangle<int> badge(c.bpm - 28, (h - 15) / 2, 15, 15);
         g.setColour(theme::high);
@@ -486,24 +490,36 @@ void SourcesComponent::drawTrack(int index, juce::Graphics& g, int w, int h, boo
     }
     if (track != nullptr) {
         const double bpm = bpmOf(*track);
-        text(bpm > 0.0 ? juce::String(bpm, 1) : juce::String(), c.bpm, c.key, theme::text, theme::body(14.0f));
-        text(juce::String(vynl::camelot(track->key)), c.key, c.time, theme::text, theme::body(14.0f));
+        text(bpm > 0.0 ? juce::String(bpm, 1) : juce::String(), c.bpm, c.key, theme::text, theme::body(rowText()));
+        text(juce::String(vynl::camelot(track->key)), c.key, c.time, theme::text, theme::body(rowText()));
         if (c.genre < c.end) text(track->genre, c.genre, c.end, theme::dimText, theme::body(13.0f));
     }
-    text(duration(row.seconds), c.time, c.genre, theme::dimText, theme::body(14.0f));
+    text(duration(row.seconds), c.time, c.genre, theme::dimText, theme::body(rowText()));
     if (track == nullptr) return;
     for (int d = 0; d < 2; ++d) {
-        const juce::Rectangle<int> cell(w - (2 - d) * kLoadCell, 0, kLoadCell - 1, h - 1);
+        const juce::Rectangle<int> cell(w - (2 - d) * loadCell(), 0, loadCell() - 1, h - 1);
         g.setColour(theme::cell);
         g.fillRect(cell);
         g.setColour(theme::decks[static_cast<size_t>(d)].main);
-        g.setFont(theme::strong(15.0f));
+        g.setFont(theme::strong(12.5f));
         g.drawText(d == 0 ? "A" : "B", cell, juce::Justification::centred);
     }
 }
 
+void SourcesComponent::densityChanged() {
+    for (auto* box : std::initializer_list<juce::ListBox*>{&folderBox_, &trackBox_}) box->setRowHeight(theme::size(26, 32, 40));
+    resized();
+}
+
+void SourcesComponent::languageChanged() {
+    updateSearch();
+    filterLocal();
+    folderBox_.repaint();
+    repaint();
+}
+
 void SourcesComponent::updateSearch() {
-    search_.setTextToShowWhenEmpty(utf8(fields_[1].getToggleState() ? "Buscar un título" : fields_[2].getToggleState() ? "Buscar un artista" : "Buscar título o artista"), theme::dimText);
+    search_.setTextToShowWhenEmpty(tr(fields_[1].getToggleState() ? "Buscar un título" : fields_[2].getToggleState() ? "Buscar un artista" : "Buscar título o artista"), theme::dimText);
     search_.repaint();
     clear_.setVisible(!search_.isEmpty());
 }
@@ -531,7 +547,7 @@ void SourcesComponent::paint(juce::Graphics& g) {
     g.setColour(theme::dimText);
     g.setFont(theme::label(11.5f));
     const auto caption = [&](const char* text, int left) {
-        g.drawText(utf8(text), header_.getX() + left, header_.getY(), 120, header_.getHeight(), juce::Justification::centredLeft);
+        g.drawText(tr(text), header_.getX() + left, header_.getY(), 120, header_.getHeight(), juce::Justification::centredLeft);
     };
     caption("Título", c.title);
     caption("Artista", c.artist);
@@ -543,7 +559,7 @@ void SourcesComponent::paint(juce::Graphics& g) {
 
 void SourcesComponent::resized() {
     auto area = getLocalBounds();
-    auto top = area.removeFromTop(42);
+    auto top = area.removeFromTop(theme::size(32, 36, 42));
     compatible_.setBounds(top.removeFromRight(110));
     top.removeFromRight(1);
     prepare_.setVisible(onPrepareStems != nullptr);
@@ -552,7 +568,7 @@ void SourcesComponent::resized() {
         top.removeFromRight(1);
     }
     lens_ = top.removeFromLeft(34);
-    search_.setBounds(top.removeFromLeft(juce::jlimit(150, 420, top.getWidth() - 3 * 65 - 230)).reduced(0, 4));
+    search_.setBounds(top.removeFromLeft(juce::jlimit(150, 420, top.getWidth() - 3 * 65 - 230)).reduced(0, theme::size(2, 3, 4)));
     clear_.setBounds(top.removeFromLeft(38).reduced(1, 4));
     for (auto& f : fields_) {
         f.setBounds(top.removeFromLeft(64));
@@ -562,6 +578,6 @@ void SourcesComponent::resized() {
     area.removeFromTop(1);
     folderBox_.setBounds(area.removeFromLeft(std::min(240, area.getWidth() / 3)));
     area.removeFromLeft(1);
-    header_ = area.removeFromTop(24);
+    header_ = area.removeFromTop(theme::size(20, 22, 24));
     trackBox_.setBounds(area);
 }

@@ -1,5 +1,6 @@
 #include "WaveformViews.h"
 #include <cmath>
+#include "Language.h"
 #include "Theme.h"
 
 namespace {
@@ -8,7 +9,7 @@ constexpr int kTileWidth = 512; // píxeles físicos
 
 WaveformView::WaveformView(Mode mode, int deck) : mode_(mode), deck_(static_cast<size_t>(deck) % 2) {
     setOpaque(true);
-    setTitle((mode == Mode::detail ? "Onda " : "Vista general ") + juce::String::charToString(static_cast<juce::juce_wchar>('A' + deck)));
+    setTitle(tr(mode == Mode::detail ? "Onda " : "Vista general ") + juce::String::charToString(static_cast<juce::juce_wchar>('A' + deck)));
 }
 
 void WaveformView::setTrack(std::shared_ptr<const LoadedTrack> track) {

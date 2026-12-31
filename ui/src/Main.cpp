@@ -15,23 +15,7 @@ public:
         options.osxLibrarySubFolder = "Application Support";
         settings_ = std::make_unique<juce::PropertiesFile>(options);
 
-        // Textos de los paneles que trae JUCE.
-        juce::LocalisedStrings::setCurrentMappings(new juce::LocalisedStrings(juce::String::fromUTF8(R"es(language: Spanish
-countries: es
-"Audio device type:" = "Sistema de audio:"
-"Output:" = "Salida:"
-"Device:" = "Dispositivo:"
-"Active output channels:" = "Canales de salida:"
-"Sample rate:" = "Frecuencia:"
-"Audio buffer size:" = "Tamaño del búfer:"
-"Test" = "Probar"
-"none" = "ninguna"
-"Control Panel" = "Panel de la tarjeta"
-"Reset Device" = "Reiniciar"
-"Show this device's control panel" = "Abrir el panel de la tarjeta"
-"Show advanced settings..." = "Más ajustes..."
-"(no audio output channels found)" = "(sin canales de salida)"
-)es"), false));
+        lang::use(lang::wantsEnglish(*settings_));
         theme::apply(settings_->getValue("colourProfile"), look_);
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
 

@@ -2,6 +2,23 @@
 
 Registro de latencia y CPU por hito (brief §8 y §9.4). Cada entrada indica equipo, método y límites.
 
+## 2026-12-31 · Motor con todo encendido
+
+Mismo equipo (i7-1165G7), con VYNL abierto y otros programas: los máximos incluyen esas interrupciones.
+Cada deck lleva tempo +5 %, tono bloqueado y cambiado, EQ, filtro, stems y los seis efectos; más el limitador.
+
+| Decks | Bloque | p50 | p99 | Carga media de un núcleo |
+|---|---|---|---|---|
+| 1 | 128 | 281 µs | 524 µs | 10,8 % |
+| 2 | 128 | 589 µs | 1052 µs | 22,2 % |
+| 4 | 128 | 1162 µs | 1947 µs | 43,9 % |
+
+Sin nada de eso, dos decks: 1,8 %.
+
+**Para el equipo reducido:** el motor usa un solo núcleo. Un procesador unas cinco veces más lento por núcleo ya
+no llegaría en este caso extremo. Antes de elegir placa hay que repetir `vynl_bench` en ella. Quedan por hacer:
+compilar en Linux ARM, medir el dibujo de la onda y, si hace falta, repartir los decks entre núcleos.
+
 ## 2026-12-30 · Fase 1 · Primer deck
 
 Mismo equipo que la medición de fase 0, con compilación Release.

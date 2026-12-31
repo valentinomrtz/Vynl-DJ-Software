@@ -67,7 +67,7 @@ const ControllerDiagram::Control* ControllerDiagram::find(int id) {
 
 ControllerDiagram::ControllerDiagram(const ControllerMap& map) : map_(map) {
     setOpaque(true);
-    setTitle("Diagrama de la controladora");
+    setTitle(tr("Diagrama de la controladora"));
 }
 
 juce::AffineTransform ControllerDiagram::placement() const {
@@ -168,7 +168,7 @@ void ControllerDiagram::paint(juce::Graphics& g) {
             g.setColour(c.shape == Shape::knob ? theme::dimText : ink);
             g.setFont(theme::label(juce::jlimit(10.0f, 15.0f, 22.0f * scale)));
             const auto text = c.shape == Shape::knob ? area.translated(0.0f, area.getHeight() * 0.68f).expanded(12.0f, 0.0f) : area;
-            g.drawText(c.legend, text, juce::Justification::centred, false);
+            g.drawText(tr(c.legend), text, juce::Justification::centred, false);
         }
         if (c.mappable() && map_.changed(c.id)) { // cambiado por el usuario
             g.setColour(theme::cue);

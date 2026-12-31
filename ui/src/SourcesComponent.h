@@ -44,6 +44,10 @@ public:
     void setBpm(const juce::File& file, double bpm); // corregido en VYNL
     void setLoaded(const LocalTrack* a, const LocalTrack* b);
 
+    void setDimPlayed(bool on) { dimPlayed_ = on; trackBox_.repaint(); }
+    void languageChanged();
+    void densityChanged();
+
     void resized() override;
     void paint(juce::Graphics& g) override;
     void lookAndFeelChanged() override;
@@ -114,8 +118,8 @@ private:
 
     List folderModel_, trackModel_;
     Keys searchKeys_; // antes que el cuadro que lo usa
-    Cell fields_[3], clear_, compatible_{"Compatibles"}, prepare_{"Preparar stems"};
-    bool preparing_ = false;
+    Cell fields_[3], clear_, compatible_{tr("Compatibles")}, prepare_{tr("Preparar stems")};
+    bool preparing_ = false, dimPlayed_ = true;
     std::map<juce::String, bool> stemsKnown_; // preguntar al disco una vez por canción
     bool stemsReadyFor(const juce::File& file);
     std::array<juce::File, 2> loaded_;

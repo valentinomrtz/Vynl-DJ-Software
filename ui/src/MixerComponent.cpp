@@ -2,7 +2,7 @@
 
 namespace {
 ColourSource deckColour(int deck) { return [deck] { return theme::decks[static_cast<size_t>(deck)].main; }; }
-juce::String named(const char* what, int deck) { return juce::String::fromUTF8(what) + (deck == 0 ? " A" : " B"); }
+juce::String named(const char* what, int deck) { return tr(what) + (deck == 0 ? " A" : " B"); }
 }
 
 MixerComponent::Channel::Channel(vynl::Engine& engine, int deck)
@@ -48,14 +48,30 @@ MixerComponent::MixerComponent(vynl::Engine& engine)
         for (auto* child : std::initializer_list<juce::Component*>{&c.trim, &c.high, &c.mid, &c.low, &c.filter, &c.volume, &c.meter, &c.headphones})
             addAndMakeVisible(child);
     }
-    crossfader_.onValueChange = [this, &engine] { engine.setCrossfader(static_cast<float>(crossfader_.getValue())); };
+    crossfader_.onValueChange = [this, &engine] { 
+        const auto x = static_cast<float>(crossfader_.getValue());
+        constexpr float edge = 0.06f; // en lo que tarda en abrirse del todo
+        engine.setCrossfader(!fast_ ? x : x < edge ? 0.5f * x / edge : x > 1.0f - edge ? 1.0f - 0.5f * (1.0f - x) / edge : 0.5f);
+    };
     addAndMakeVisible(crossfader_);
 }
 
-void MixerComponent::setEq(int deck, vynl::EqBand band, float position) {
+juce::Slider& MixerComponent::control(int deck, Control which) {
     auto& c = *channels_[static_cast<size_t>(deck)];
-    auto& knob = band == vynl::EqBand::high ? c.high : band == vynl::EqBand::mid ? c.mid : c.low;
-    knob.setValue(2.0 * position - 1.0, juce::sendNotificationSync);
+    switch (which) {
+        case Control::high: return c.high;
+        case Control::mid: return c.mid;
+        case Control::low: return c.low;
+        case Control::gain: return c.trim;
+        case Control::filter: return c.filter;
+        case Control::volume: break;
+    }
+    return c.volume;
+}
+
+void MixerComponent::setFastCrossfader(bool on) {
+    fast_ = on;
+    crossfader_.onValueChange();
 }
 
 void MixerComponent::toggleHeadphones(int deck) {
@@ -67,15 +83,33 @@ void MixerComponent::toggleHeadphones(int deck) {
 void MixerComponent::paint(juce::Graphics& g) {
     g.fillAll(theme::background);
     g.setColour(theme::gap);
-    g.fillRect(0, crossfader_.getY() - 1, getWidth(), 1);
-    g.fillRect(0, channels_[0]->headphones.getY() - 1, getWidth(), channels_[0]->headphones.getHeight() + 1);
+    g.fillRect(0, crossfader_.getY() - 5, getWidth(), 1);
+    if (!wide_) g.fillRect(0, channels_[0]->headphones.getY() - 1, getWidth(), channels_[0]->headphones.getHeight() + 1);
+    else g.fillRect(getWidth() / 2, 0, 1, crossfader_.getY() - 5);
 }
 
 void MixerComponent::resized() {
     auto area = getLocalBounds();
-    crossfader_.setBounds(area.removeFromBottom(52).reduced(8, 4));
+    crossfader_.setBounds(area.removeFromBottom(theme::size(42, 46, 52)).reduced(8, 4));
     area.removeFromBottom(1);
-    auto phones = area.removeFromBottom(44);
+    wide_ = area.getHeight() < 230;
+    if (wide_) { // bajo y ancho: los mandos, en dos columnas con los auriculares
+        for (size_t i = 0; i < 2; ++i) {
+            auto& c = *channels_[i];
+            auto column = (i == 0 ? area.removeFromLeft(area.getWidth() / 2) : area).reduced(5, 3);
+            const auto take = [&](int width) { return i == 0 ? column.removeFromLeft(width) : column.removeFromRight(width); };
+            auto first = take(46), second = take(46);
+            const int height = first.getHeight() / 3;
+            for (auto* knob : {&c.high, &c.mid, &c.low}) knob->setBounds(first.removeFromTop(height).reduced(0, 1));
+            for (auto* knob : {&c.trim, &c.filter}) knob->setBounds(second.removeFromTop(height).reduced(0, 1));
+            c.headphones.setBounds(second.withSizeKeepingCentre(44, std::min(30, second.getHeight())));
+            take(3);
+            c.meter.setBounds(take(8).reduced(0, 4));
+            c.volume.setBounds(column);
+        }
+        return;
+    }
+    auto phones = area.removeFromBottom(theme::size(28, 34, 44));
     const int half = (phones.getWidth() - 1) / 2;
     channels_[0]->headphones.setBounds(phones.removeFromLeft(half));
     phones.removeFromLeft(1);
