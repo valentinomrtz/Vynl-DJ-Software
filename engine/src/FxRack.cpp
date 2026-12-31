@@ -16,6 +16,7 @@ struct FxRack::Slot {
     bool running = false;
     float level = 0.0f;  // encendido, con fundido
     float amount = 0.5f;
+    float leaving = 1.0f; // al cambiar de efecto, lo que queda del eco del anterior
     int silent = 0;      // frames seguidos sin señal en la cola
 
     fx::Effect& effect() const { return *effects[static_cast<std::size_t>(type)]; }
@@ -63,6 +64,7 @@ StereoSample FxRack::Slot::process(StereoSample in, float mix, const fx::Clock& 
         work.hall.clear();
         amount = target.amount;
         level = 0.0f;
+        leaving = 1.0f;
         silent = 0;
         running = true;
     }
@@ -84,8 +86,9 @@ StereoSample FxRack::Slot::process(StereoSample in, float mix, const fx::Clock& 
         const float dry = 1.0f - level * (1.0f - std::min(1.0f, 2.0f * (1.0f - mix)));
         silent = fx::peakOf(wet) < 2.0e-5f ? silent + 1 : 0;
         const bool changed = target.on && target.type != type;
-        if (level <= 0.0f && (changed || silent > static_cast<int>(2.5f * clock.rate))) running = false;
-        return in * dry + wet * std::min(1.0f, 2.0f * mix);
+        leaving = std::clamp(leaving + (changed ? -step : step), 0.0f, 1.0f);
+        if (level <= 0.0f && (leaving <= 0.0f || silent > static_cast<int>(2.5f * clock.rate))) running = false;
+        return in * dry + wet * (leaving * std::min(1.0f, 2.0f * mix));
     }
     if (level <= 0.0f && !wanted) running = false;
     const float blend = mix * level;

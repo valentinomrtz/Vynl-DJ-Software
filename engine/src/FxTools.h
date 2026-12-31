@@ -42,6 +42,8 @@ struct Clock {
     }
 };
 
+constexpr float kStartSeconds = 0.003f; // lo que se guarda entra fundido: su principio se oye al releerlo
+
 // Memoria circular. Vaciarla es inmediato: lo no escrito desde entonces se lee como silencio.
 class Memory {
 public:
@@ -49,11 +51,12 @@ public:
         std::size_t size = 1;
         while (static_cast<double>(size) < seconds * rate) size *= 2;
         data_.assign(size, {});
+        start_ = std::max(1.0f, kStartSeconds * static_cast<float>(rate));
         clear();
     }
     void clear() noexcept { head_ = written_ = 0; }
     void write(StereoSample s) noexcept {
-        data_[head_] = s;
+        data_[head_] = static_cast<float>(written_) < start_ ? s * (static_cast<float>(written_) / start_) : s;
         head_ = (head_ + 1) & (data_.size() - 1);
         written_ = std::min(written_ + 1, data_.size());
     }
@@ -71,6 +74,7 @@ private:
     }
     std::vector<StereoSample> data_;
     std::size_t head_ = 0, written_ = 0;
+    float start_ = 1.0f;
 };
 
 // Lectura con retardo que cambia de sitio fundiendo, sin variar el tono.
@@ -157,7 +161,8 @@ public:
         const float delay = std::clamp(delay_.run(ms * 0.001f * rate, 0.002f), 1.0f, static_cast<float>(line_.size() - 3));
         const float spread = std::min(delay * 1.12f, static_cast<float>(line_.size() - 3));
         const StereoSample wet{read(delay).left, read(spread).right};
-        line_[head_] = soft(in + wet * feedback);
+        start_ = std::min(1.0f, start_ + 1.0f / (kStartSeconds * rate));
+        line_[head_] = soft(in * start_ + wet * feedback);
         head_ = (head_ + 1) % line_.size();
         return (in + wet) * 0.7f;
     }
@@ -171,6 +176,7 @@ private:
     }
     std::array<StereoSample, 2048> line_{}; // 7 ms hasta 192 kHz
     std::size_t head_ = 0;
+    float start_ = 0.0f;
     Smooth delay_;
 };
 
@@ -292,9 +298,10 @@ public:
         const double length = std::max(64.0, beats * perBeat_);
         const double position = std::fmod(elapsed_, length);
         elapsed_ += 1.0;
-        if (elapsed_ <= length && recorded_ >= static_cast<std::int64_t>(elapsed_)) return in; // primera vuelta
-        const float wanted = static_cast<float>(static_cast<double>(recorded_) - position);
         const float edge = 0.003f * clock.rate;
+        if (elapsed_ <= length && recorded_ >= static_cast<std::int64_t>(elapsed_)) // primera vuelta
+            return in * std::min(1.0f, static_cast<float>(length - position) / edge);
+        const float wanted = static_cast<float>(static_cast<double>(recorded_) - position);
         const float gain = std::min(1.0f, std::min(static_cast<float>(position), static_cast<float>(length - position)) / edge);
         return wanted < 1.0f ? in : memory.read(wanted) * gain;
     }

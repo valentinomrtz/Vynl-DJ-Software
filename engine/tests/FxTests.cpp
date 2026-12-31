@@ -146,6 +146,37 @@ TEST_CASE("Encender, apagar y cambiar efectos con todo puesto no rompe nada") {
     }
 }
 
+TEST_CASE("Encender un efecto o cambiarlo por otro no da chasquidos") {
+    const auto steepest = [](const Buffer& x) {
+        float worst = 0.0f;
+        for (std::size_t i = 1; i < x[0].size(); ++i) worst = std::max(worst, std::abs(x[0][i] - x[0][i - 1]));
+        return worst;
+    };
+    for (const auto& info : fxCatalog())
+        for (const float amount : {0.2f, 0.5f, 0.9f}) {
+            CAPTURE(info.name, amount);
+            Engine e(1);
+            e.load(0, tone(110.0, 480000));
+            render(e, 128);
+            e.setGrid(0, 0.0, 24000.0);
+            e.setFxAssign(0, 0, true);
+            e.setFxType(0, 0, info.type);
+            e.setFxAmount(0, 0, amount);
+            e.setFxMix(0, 1.0f);
+            e.play(0);
+            render(e, 24109); // con la onda en lo más alto: ahí un corte es un golpe
+            e.setFxOn(0, 0, true);
+            const float starting = steepest(render(e, 4800)), running = steepest(render(e, 96000));
+            const float allowed = std::max(0.03f, 1.6f * running); // los hay que raspan de por sí
+            CHECK(starting < allowed);
+            // Con el eco todavía sonando.
+            e.setFxType(0, 0, info.type == FxType::filter ? FxType::peakFilter : FxType::filter);
+            CHECK(steepest(render(e, 1200)) < allowed);
+            e.setFxOn(0, 0, false);
+            CHECK(steepest(render(e, 1200)) < allowed);
+        }
+}
+
 TEST_CASE("El delay repite al tempo y sigue al cerrar el fader") {
     Engine e(1);
     auto t = std::make_unique<Track>();
