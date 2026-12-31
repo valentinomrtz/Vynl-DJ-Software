@@ -277,6 +277,21 @@ TEST_CASE("Tocar en directo no produce chasquidos") {
     CHECK(steepest(all) < 0.06);
 }
 
+TEST_CASE("Con quantize un hot cue junto al principio conserva el golpe") {
+    Rig r;
+    r.e.setGrid(0, 3000.0, kBeat);
+    r.e.seek(0, 100000.0);
+    r.e.play(0);
+    render(r.e, 128);
+    for (const double cue : {0.0, 1000.0, 3000.0, 30.0 * 48000.0 - 100.0}) {
+        CAPTURE(cue);
+        r.e.seek(0, 3000.0 + 4.7 * kBeat);
+        r.e.jumpTo(0, cue, true);
+        render(r.e, 128);
+        CHECK(std::abs(phase(r.position() - 3000.0 - 0.7 * kBeat - 128.0)) < 1.0e-6);
+    }
+}
+
 TEST_CASE("El limitador contiene los picos sin recortar la onda") {
     Rig r(220.0, 0.9);
     r.e.setTrim(0, 9.0f); // 2,5 veces por encima

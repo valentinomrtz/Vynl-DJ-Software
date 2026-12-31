@@ -582,6 +582,29 @@ TEST_CASE("Alinear golpes con tempos y rejillas distintos") {
     CHECK_FALSE(e.setGrid(0, 0.0, 0.0));
 }
 
+TEST_CASE("Alinear junto al principio o al final no se sale de la cancion") {
+    Engine e(2);
+    e.load(0, constant(0.1f, 480000));
+    e.load(1, constant(0.1f, 480000));
+    run(e, 128);
+    e.setGrid(0, 0.0, 24000.0);
+    e.setGrid(1, 2000.0, 24000.0);
+    const auto gap = [&] {
+        const double beats = (e.readDeck(0).position - e.readDeck(1).position + 2000.0) / 24000.0;
+        return beats - std::round(beats);
+    };
+    for (const double reference : {90000.0, 89000.0, 100000.0, 114000.0})
+        for (const double mine : {0.0, 500.0, 479000.0, 479999.0}) {
+            CAPTURE(reference, mine);
+            e.seek(0, reference);
+            e.seek(1, mine);
+            REQUIRE(e.alignBeats(1, 0));
+            run(e, 128);
+            CHECK_THAT(gap(), WithinAbs(0.0, 1e-6));
+            CHECK(std::abs(e.readDeck(1).position - mine) <= 24000.0);
+        }
+}
+
 TEST_CASE("La onda separa graves, medios y agudos") {
     const auto bands = [](double hz) {
         const auto w = analyseWaveform(*sine(hz, 48000), 256);

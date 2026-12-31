@@ -48,6 +48,14 @@ struct Engine::Channel {
     double snapped(bool quantize) const noexcept {
         return quantize && framesPerBeat > 0.0 ? std::max(0.0, firstBeat + std::round(beat()) * framesPerBeat) : deck.position();
     }
+    // Un salto que se sale de la canción se corrige en golpes enteros: así no pierde el compás.
+    double inside(double target) const noexcept {
+        if (framesPerBeat <= 0.0 || deck.track() == nullptr) return target;
+        const auto end = static_cast<double>(deck.track()->frames());
+        if (target < 0.0) target += std::ceil(-target / framesPerBeat) * framesPerBeat;
+        else if (target >= end) target -= (std::floor((target - end) / framesPerBeat) + 1.0) * framesPerBeat;
+        return target;
+    }
     double tempoNow = 1.0;
     double shiftNow = 1.0;
     float volumeNow = 1.0f;
@@ -319,7 +327,7 @@ void Engine::apply(const Command& command) noexcept {
                 // Se cae en el mismo punto del golpe en el que se estaba.
                 const double wanted = (target - channel.firstBeat) / channel.framesPerBeat;
                 const double difference = channel.beat() - wanted;
-                target += (difference - std::round(difference)) * channel.framesPerBeat;
+                target = channel.inside(target + (difference - std::round(difference)) * channel.framesPerBeat);
             }
             deck.hold(target);
             break;
@@ -370,7 +378,7 @@ void Engine::apply(const Command& command) noexcept {
             const double theirs = (other.deck.position() - other.firstBeat) / other.framesPerBeat;
             const double difference = theirs - mine;
             channel.tempoNow = channel.tempo.load(std::memory_order_relaxed);
-            deck.seek(deck.position() + (difference - std::round(difference)) * channel.framesPerBeat);
+            deck.seek(channel.inside(deck.position() + (difference - std::round(difference)) * channel.framesPerBeat));
             break;
         }
     }
