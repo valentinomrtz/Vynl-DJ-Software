@@ -28,6 +28,13 @@ void approach(T& current, T target, float amount) noexcept {
 }
 
 float limit(float x) noexcept { return std::clamp(x, -1.0f, 1.0f); }
+
+// Un archivo dañado puede traer valores enormes: si entraran en los filtros, el deck no volvería a
+// sonar hasta reiniciar. Ninguna canción se acerca a este nivel.
+constexpr float kWild = 64.0f;
+StereoSample sane(StereoSample s) noexcept {
+    return std::abs(s.left) < kWild && std::abs(s.right) < kWild ? s : StereoSample{};
+}
 } // namespace
 
 struct Engine::Channel {
@@ -434,7 +441,7 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
 
             for (std::size_t k = 0; k < c.stemsNow.size(); ++k)
                 approach(c.stemsNow[k], c.stems[k].load(std::memory_order_relaxed), smoothing_);
-            const auto s = c.strip.process(c.deck.next(c.tempoNow, (c.lockNow ? 1.0 : c.tempoNow) * c.shiftNow, c.stemsNow), c.settings);
+            const auto s = c.strip.process(sane(c.deck.next(c.tempoNow, (c.lockNow ? 1.0 : c.tempoNow) * c.shiftNow, c.stemsNow)), c.settings);
             const float left = s.left * c.volumeNow;
             const float right = s.right * c.volumeNow;
             const float side = index == 0 ? 1.0f - crossfaderNow_ : index == 1 ? crossfaderNow_ : 1.0f;

@@ -466,6 +466,31 @@ TEST_CASE("El ecualizador actua en su banda y respeta las demas") {
         }), WithinAbs(0.501, 0.01));
 }
 
+TEST_CASE("Un archivo con valores disparatados no deja el deck mudo ni manda basura a la salida") {
+    for (const float wild : {3.0e38f, 1.0e20f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+        CAPTURE(wild);
+        Engine e(1);
+        auto broken = std::make_unique<Track>();
+        broken->left.assign(48000, 0.1f);
+        for (std::size_t i = 1000; i < 1100; ++i) broken->left[i] = i % 2 == 0 ? wild : -wild;
+        broken->right = broken->left;
+        broken->sampleRate = kRate;
+        REQUIRE(e.load(0, std::move(broken)));
+        e.setLimiter(true);
+        e.setEq(0, EqBand::low, 3.0f);
+        e.play(0);
+        e.setPfl(0, true);
+        const auto bad = run(e, 9600);
+        for (const auto& channel : bad.data) CHECK(std::all_of(channel.begin(), channel.end(), [](float x) { return std::abs(x) <= 1.0f; }));
+        e.pause(0);
+        run(e, 4800);
+        e.setEq(0, EqBand::low, 0.0f);
+        REQUIRE(e.load(0, constant(0.5f, 96000)));
+        e.play(0);
+        CHECK_THAT(run(e, 48000).last(0), WithinAbs(0.5, 1e-3));
+    }
+}
+
 TEST_CASE("Ganancia y filtro") {
     CHECK_THAT(relativeLevel(1000.0, [](Engine& e) { e.setTrim(0, -6.0f); }), WithinAbs(0.501, 0.01));
     CHECK(relativeLevel(5000.0, [](Engine& e) { e.setFilter(0, -0.8f); }) < 0.05f);
