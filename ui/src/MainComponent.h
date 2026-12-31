@@ -57,6 +57,8 @@ private:
 
     void apply(const juce::String& key); // un ajuste recién cambiado
     void setView(int view);
+    bool lowScreen() const { return getHeight() < 720; } // los efectos se abren con un botón
+    void placeFx(juce::Rectangle<int>& area); // entre los decks y la lista
     void layoutDecks(juce::Rectangle<int> area, int mixer);
     void toggleRecording();
     void stopRecording(const juce::String& reason = {});
@@ -85,7 +87,9 @@ private:
     FxComponent fx_;
     MixerComponent mixer_;
     Knob master_, cueGain_, cueMix_;
-    Cell split_, adjust_, record_;
+    Cell split_, adjust_, record_, openFx_;
+    bool fxWanted_ = true;  // la distribución y los ajustes los enseñan
+    int fxActive_ = 0;      // los que marca el botón
     juce::uint32 noticeUntil_ = 0;
     juce::String deviceText_, clock_;
     bool deviceFailed_ = false;

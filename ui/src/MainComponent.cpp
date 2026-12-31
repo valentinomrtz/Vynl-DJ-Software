@@ -30,7 +30,7 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
       master_("MAIN", tr("Máster"), [] { return theme::text; }, 0.0, 0.8, 1.0),
       cueGain_("PHONES", tr("Volumen de auriculares"), [] { return theme::text; }, 0.0, 0.5, 1.0),
       cueMix_("CUE/MIX", tr("Mezcla de auriculares: de cue a máster"), [] { return theme::text; }, 0.0, 0.0, 1.0),
-      split_(tr("DIVIDIR")), adjust_(tr("Ajustes")), record_("REC", [] { return theme::error; }),
+      split_(tr("DIVIDIR")), adjust_(tr("Ajustes")), record_("REC", [] { return theme::error; }), openFx_("FX"),
       sources_(traktor::findCollection(), SettingsComponent::musicFolder(settings)),
       map_(settings), panel_(settings, devices_, map_) {
     for (int i = 0; i < static_cast<int>(views_.size()); ++i) {
@@ -96,10 +96,20 @@ MainComponent::MainComponent(juce::PropertiesFile& settings, theme::Look& look)
     panel_.onTestLights = [this] { lightsUntil_ = juce::Time::getMillisecondCounter() + 2000; };
     panel_.onMusicFolder = [this](const juce::File& folder) { sources_.setMusic(folder); };
     panel_.onChange = [this](const juce::String& key) { apply(key); };
+    openFx_.setTitle(tr("Abrir los efectos"));
+    openFx_.setClickingTogglesState(true);
+    openFx_.onClick = [this] {
+        if (panel_.isVisible()) { // los ajustes los taparían
+            openFx_.setToggleState(true, juce::dontSendNotification);
+            showSettings(false);
+        }
+        resized();
+        repaint();
+    };
     record_.setTitle(tr("Grabar"));
     record_.setFillWhenOn([] { return theme::error; });
     record_.onClick = [this] { toggleRecording(); };
-    for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &master_, &cueGain_, &cueMix_, &split_, &adjust_, &sources_})
+    for (auto* c : std::initializer_list<juce::Component*>{&fx_, &mixer_, &record_, &openFx_, &master_, &cueGain_, &cueMix_, &split_, &adjust_, &sources_})
         addAndMakeVisible(c);
     addChildComponent(panel_);
 
@@ -207,7 +217,7 @@ void MainComponent::setView(int view) {
     view_ = juce::jlimit(0, static_cast<int>(kViews.size()) - 1, view);
     for (int i = 0; i < static_cast<int>(views_.size()); ++i) views_[static_cast<size_t>(i)].setToggleState(i == view_, juce::dontSendNotification);
     const bool own = view_ < 2; // las otras dos dejan los controles para la controladora o la lista
-    fx_.setVisible(own && static_cast<int>(panel_.value("showFx")) != 0);
+    fxWanted_ = own && static_cast<int>(panel_.value("showFx")) != 0; // resized() los coloca
     mixer_.setVisible(own && static_cast<int>(panel_.value("showMixer")) != 0);
     for (auto* deck : decks_) {
         const auto wave = view_ == 0 ? Wave::inside : view_ == 3 ? Wave::none : Wave::outside;
@@ -427,6 +437,10 @@ void MainComponent::refresh() {
         mixer_.refresh(i, decks_[i]->state());
     }
     for (auto* deck : decks_) deck->refreshPhase(); // con los dos decks ya leídos
+    if (const int active = fx_.activeCount(); active != fxActive_) { // con la fila cerrada, que se sepa
+        fxActive_ = active;
+        openFx_.setBadge(active > 0 ? juce::String(active) : juce::String(), [] { return theme::cue; });
+    }
     updateLights();
     updateHistory();
 }
@@ -679,6 +693,8 @@ void MainComponent::resized() {
     };
     cell(adjust_, 76);
     for (size_t i = views_.size(); i-- > 0;) cell(views_[i], 34);
+    openFx_.setVisible(fxWanted_ && lowScreen());
+    if (openFx_.isVisible()) cell(openFx_, 64);
     top.removeFromRight(6);
     cell(record_, 64);
     clockArea_ = top.removeFromRight(64);
@@ -690,8 +706,10 @@ void MainComponent::resized() {
     area.removeFromTop(1);
     panel_.setBounds(area);
 
-    if (fx_.isVisible()) {
-        fx_.setBounds(area.removeFromTop(theme::size(46, 50, 56)));
+    fx_.setVisible(fxWanted_ && (!lowScreen() || openFx_.getToggleState()));
+    fx_.setTwoLines(lowScreen() && theme::density == theme::Density::touch);
+    if (fx_.isVisible() && !lowScreen()) {
+        fx_.setBounds(area.removeFromTop(fx_.height(false)));
         area.removeFromTop(1);
     }
     const int needed = decks_[0]->neededHeight();
@@ -705,6 +723,7 @@ void MainComponent::resized() {
         }
         auto decks = area.removeFromTop(decksHeight);
         area.removeFromTop(1);
+        placeFx(area);
         sources_.setBounds(area);
         layoutDecks(decks, 290);
         return;
@@ -712,8 +731,16 @@ void MainComponent::resized() {
     const int height = view_ == 3 ? needed : juce::jlimit(needed + 100, needed + 300, area.getHeight() * 55 / 100);
     const auto decks = area.removeFromTop(std::max(height, mixer_.isVisible() ? 310 : 0));
     area.removeFromTop(1);
+    placeFx(area);
     sources_.setBounds(area);
     layoutDecks(decks, 230);
+}
+
+// Bajo los decks: al abrir los efectos solo encoge la lista, y nada de lo que se toca se mueve.
+void MainComponent::placeFx(juce::Rectangle<int>& area) {
+    if (!fx_.isVisible() || !lowScreen()) return;
+    fx_.setBounds(area.removeFromTop(fx_.height(theme::density == theme::Density::touch)));
+    area.removeFromTop(1);
 }
 
 void MainComponent::layoutDecks(juce::Rectangle<int> area, int mixer) {

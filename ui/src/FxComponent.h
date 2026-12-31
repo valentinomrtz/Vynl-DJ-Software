@@ -14,6 +14,10 @@ public:
     void toggleAssign(int unit, int deck) { flip(units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)]); }
     bool assigned(int unit, int deck) const { return units_[static_cast<size_t>(unit)]->assign[static_cast<size_t>(deck)].getToggleState(); }
     juce::Slider& mix(int unit) { return units_[static_cast<size_t>(unit)]->mix; }
+    // Con dos líneas por unidad caben los 44 px de cada botón también en pantallas estrechas.
+    static int height(bool twoLines) { return twoLines ? 2 * 44 + 1 : theme::size(46, 50, 56); }
+    void setTwoLines(bool on);
+    int activeCount() const; // efectos encendidos que está usando algún deck
     void rename(); // los nombres de los efectos no se traducen, sus mandos sí
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -41,5 +45,6 @@ private:
 
     vynl::Engine& engine_;
     juce::PropertiesFile& settings_;
+    bool twoLines_ = false;
     std::array<std::unique_ptr<Unit>, vynl::kFxUnits> units_;
 };

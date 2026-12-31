@@ -405,6 +405,70 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
             }
             check(find<WaveformView>(app, "Onda A") != nullptr && settings.getIntValue("view", -1) == 0, "vistas: se vuelve a la clásica y se recuerda");
         }
+        { // efectos en pantallas bajas: la fila no cabe y se abren con un botón
+            auto* open = find<Cell>(app, "Abrir los efectos");
+            auto* row = find<FxComponent>(app, {});
+            auto* list = find<juce::ListBox>(app, "Canciones");
+            auto* play = find<Cell>(app, "Play A");
+            const auto inside = [&](juce::Component& c) { return app.getLocalBounds().contains(app.getLocalArea(&c, c.getLocalBounds())); };
+            const auto press = [&] {
+                open->setToggleState(!open->getToggleState(), juce::dontSendNotification);
+                open->onClick();
+                frames(2);
+            };
+            const auto resize = [&](int w, int h) { app.setSize(w, h); frames(2); };
+            const auto area = [&](juce::Component* c) { return app.getLocalArea(c, c->getLocalBounds()); };
+            find<Cell>(app, "Efecto 1.1")->setToggleState(true, juce::sendNotificationSync);
+            for (const auto [w, h] : {std::pair(1280, 800), std::pair(1280, 720)}) {
+                resize(w, h);
+                check(row->isVisible() && row->getY() == 53 && !open->isVisible(), "efectos: desde 720 de alto, la fila de siempre");
+            }
+            const std::pair<const char*, int> sizes[] = {{"Compacto", 28}, {"Mediano", 28}, {"Táctil", 44}};
+            for (const auto& [size, smallest] : sizes) {
+                find<Cell>(app, utf8("Tamaño de los controles: ") + utf8(size))->onClick();
+                for (const auto [w, h] : {std::pair(1280, 719), std::pair(1280, 700), std::pair(1024, 600), std::pair(1000, 600)}) {
+                    resize(w, h);
+                    const auto name = "fx-" + utf8(size).toLowerCase().replaceCharacter(utf8("á")[0], 'a') + "-" + juce::String(w) + "x" + juce::String(h);
+                    check(!row->isVisible() && open->isVisible() && inside(*open) && open->getWidth() >= 44 && open->getHeight() >= 44, "efectos: en una pantalla baja queda el botón");
+                    if (h != 719) snap(app, (name + "-cerrado.png").toRawUTF8());
+                    const auto before = area(play), songs = area(list);
+                    press();
+                    if (h != 719) snap(app, (name + "-abierto.png").toRawUTF8());
+                    check(row->isVisible() && inside(*row) && area(play) == before, "efectos: se abren sin mover los decks");
+                    check(area(list).getY() >= area(row).getBottom() && area(list).getBottom() == songs.getBottom() && list->getHeight() >= list->getRowHeight(), "efectos: la lista sigue debajo");
+                    bool reachable = true;
+                    for (auto* c : row->getChildren()) {
+                        reachable = reachable && inside(*c) && c->getWidth() >= smallest && c->getHeight() >= 42;
+                        if (smallest == 44) reachable = reachable && c->getHeight() >= 44;
+                        for (auto* other : row->getChildren()) reachable = reachable && (c == other || !c->getBounds().intersects(other->getBounds()));
+                    }
+                    check(reachable, "efectos: todos los mandos caben y se pueden tocar");
+                    press();
+                    check(!row->isVisible() && area(list) == songs, "efectos: y se cierran");
+                }
+            }
+            press();
+            find<ViewButton>(app, utf8("Vista: Ondas paralelas"))->onClick();
+            frames(2);
+            check(row->isVisible() && inside(*row) && list->getHeight() >= list->getRowHeight(), "efectos: también con las ondas paralelas");
+            snap(app, "fx-tactil-paralela-1000x600-abierto.png");
+            find<ViewButton>(app, utf8("Vista: Con controladora"))->onClick();
+            check(!row->isVisible() && !open->isVisible(), "efectos: con la controladora no hacen falta");
+            find<ViewButton>(app, utf8("Vista: Clásica"))->onClick();
+            find<Cell>(app, utf8("Efectos a la vista: No"))->onClick();
+            check(!row->isVisible() && !open->isVisible(), "efectos: si se quitan en Ajustes, tampoco sale el botón");
+            find<Cell>(app, utf8("Efectos a la vista: Sí"))->onClick();
+            press();
+            find<Cell>(app, "Abrir ajustes")->onClick();
+            press();
+            check(row->isVisible() && !app.settingsPanel().isVisible(), "efectos: al abrirlos se cierran los ajustes, que los tapan");
+            resize(1280, 800);
+            check(row->isVisible() && row->getY() == 53 && !open->isVisible(), "efectos: al crecer la ventana vuelve la fila");
+            resize(1280, 700);
+            press();
+            find<Cell>(app, utf8("Tamaño de los controles: Compacto"))->onClick();
+            resize(1280, 800);
+        }
         { // tamaños e idioma
             auto* play = find<Cell>(app, "Play A");
             const int before = play->getHeight();
@@ -489,6 +553,10 @@ void testApp(const juce::File& folder, const juce::StringArray& arguments) {
         fields->onClick();
         app.setSize(1000, 600);
         frames(5);
+        if (auto* open = find<Cell>(app, "Abrir los efectos"); !open->getToggleState()) {
+            open->setToggleState(true, juce::dontSendNotification);
+            open->onClick();
+        }
         for (const char* title : {"Efecto 2.3", "Grabar", "Bloquear tono B", "Buscar solo en el artista"}) {
             auto* c = find<Cell>(app, title);
             check(app.getLocalBounds().contains(app.getLocalArea(c, c->getLocalBounds())) && c->getWidth() >= 28, title);

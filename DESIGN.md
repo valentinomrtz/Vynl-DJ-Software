@@ -125,11 +125,18 @@ reiniciar. `tests/comprobar_idiomas.py` falla si falta alguno.
 | Pantalla | Comportamiento |
 |---|---|
 | ≥ 1280 × 800 | Todo visible |
-| < 720 px de alto | Se oculta la fila de FX; faltará darle otro acceso |
+| < 720 px de alto | La fila de FX se oculta y se abre con el botón FX de la barra superior |
 | < 1180 px de ancho | Se ocultan IN/OUT, energía, género y nombres de hot cue |
 | Solo ondas | Para usar con la controladora |
 | Biblioteca ampliada | Decks reducidos a su cabecera |
 | < 760 px de ancho | Una vista cada vez, navegación abajo |
+
+**Efectos en pantallas bajas.** El botón FX sale en la barra superior solo cuando falta la fila; desde 720 px no
+cambia nada. Abre los mismos mandos bajo los decks, a costa de la lista: ni la onda ni el transporte se mueven del
+sitio, porque se están tocando. Un número junto a «FX» dice cuántos hay encendidos aunque la fila esté cerrada. Con
+el tamaño «Táctil» cada unidad ocupa dos líneas (A sobre B, y el nombre sobre su lista) para que todo mida
+44 px también a 1000 px de ancho. Si en Ajustes se quitan los efectos, o la distribución no los lleva, no hay botón.
+[Captura a 1024 × 600](docs/diseno/capturas/23-efectos-pantalla-baja.png).
 
 Zona táctil, con el tamaño «Táctil»: 44 px como objetivo. Excepciones: los loops miden 42 px a 1024 px de ancho, y las
 pistas de los faders son más estrechas (40 px, o 27 px a 1024), aunque el recorrido es largo.

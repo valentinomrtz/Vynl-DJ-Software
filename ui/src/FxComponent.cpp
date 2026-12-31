@@ -112,6 +112,21 @@ void FxComponent::showMenu(int u, int s) {
         });
 }
 
+void FxComponent::setTwoLines(bool on) {
+    if (twoLines_ == on) return;
+    twoLines_ = on;
+    resized();
+    repaint();
+}
+
+int FxComponent::activeCount() const {
+    int count = 0;
+    for (const auto& unit : units_)
+        if (unit->assign[0].getToggleState() || unit->assign[1].getToggleState())
+            for (const auto& slot : unit->slots) count += slot->on.getToggleState();
+    return count;
+}
+
 void FxComponent::rename() {
     for (auto& unit : units_)
         for (auto& slot : unit->slots) {
@@ -145,7 +160,12 @@ void FxComponent::resized() {
     for (size_t u = 0; u < units_.size(); ++u) {
         auto row = u == 0 ? area.removeFromLeft((area.getWidth() - 3) / 2) : area.withTrimmedLeft(3);
         auto& unit = *units_[u];
-        for (auto& cell : unit.assign) {
+        if (twoLines_) {
+            auto column = row.removeFromLeft(44);
+            unit.assign[0].setBounds(column.removeFromTop((column.getHeight() - 1) / 2));
+            unit.assign[1].setBounds(column.withTrimmedTop(1));
+            row.removeFromLeft(1);
+        } else for (auto& cell : unit.assign) {
             cell.setBounds(row.removeFromLeft(38));
             row.removeFromLeft(1);
         }
@@ -156,8 +176,13 @@ void FxComponent::resized() {
             auto box = row.removeFromLeft((row.getWidth() - (vynl::kFxSlots - 1 - s)) / (vynl::kFxSlots - s));
             row.removeFromLeft(1);
             slot.amount.setBounds(box.removeFromLeft(46).reduced(0, 2));
-            slot.list.setBounds(box.removeFromRight(28));
-            box.removeFromRight(1);
+            if (twoLines_) {
+                slot.list.setBounds(box.removeFromBottom((box.getHeight() - 1) / 2));
+                box.removeFromBottom(1);
+            } else {
+                slot.list.setBounds(box.removeFromRight(28));
+                box.removeFromRight(1);
+            }
             slot.on.setBounds(box);
         }
     }

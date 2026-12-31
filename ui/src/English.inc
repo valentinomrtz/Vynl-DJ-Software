@@ -18,6 +18,7 @@
 {"Abajo", "Down"},
 {"Abriendo la salida de audio...", "Opening the audio output..."},
 {"Abrir ajustes", "Open settings"},
+{"Abrir los efectos", "Open effects"},
 {"Acelerar", "Speed up"},
 {"Acercar la onda", "Zoom waveform in"},
 {"Adelante", "Forward"},
