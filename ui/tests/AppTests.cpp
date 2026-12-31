@@ -1,5 +1,7 @@
 // La aplicación entera sin abrir ventana ni salida de audio. Con una carpeta como argumento
 // guarda capturas; con canciones detrás, las carga en A y B.
+#include "../src/TrackLoader.h"
+#include "../src/CueStore.h"
 #include "../src/MainComponent.h"
 
 namespace {
@@ -50,6 +52,75 @@ void testRecorder(const juce::File& folder) {
     recorder.start(folder, 44100.0);
     recorder.stop();
     check(recorder.file() != first && first.existsAsFile(), "grabar: nunca pisa otra grabación");
+}
+
+// Archivos dañados y nombres raros, sin pantalla ni audio.
+void testLoader(const juce::File& folder) {
+    const auto place = folder.getChildFile("cargar");
+    place.createDirectory();
+    const auto tone = [&](juce::AudioFormat& format, const juce::File& file, int bits, int frames) {
+        juce::AudioBuffer<float> audio(2, frames);
+        for (int i = 0; i < frames; ++i)
+            for (int c = 0; c < 2; ++c) audio.setSample(c, i, 0.4f * std::sin(0.03f * static_cast<float>(i)) * (i % 11025 < 4000 ? 1.0f : 0.1f));
+        std::unique_ptr<juce::OutputStream> out = file.createOutputStream();
+        const auto writer = format.createWriterFor(out, juce::AudioFormatWriterOptions{}.withSampleRate(44100.0).withNumChannels(2).withBitsPerSample(bits));
+        return writer != nullptr && writer->writeFromAudioSampleBuffer(audio, 0, frames);
+    };
+    const auto patched = [](const juce::File& file, const std::function<void(juce::MemoryBlock&)>& change) {
+        juce::MemoryBlock data;
+        file.loadFileAsData(data);
+        change(data);
+        file.replaceWithData(data.getData(), data.getSize());
+    };
+    juce::WavAudioFormat wav;
+    juce::AiffAudioFormat aiff;
+    juce::FlacAudioFormat flac;
+    TrackLoader loader;
+
+    const auto odd = place.getChildFile(utf8("Ñandú — 東京 🎧 Ünïcode.wav"));
+    check(tone(wav, odd, 16, 44100) && loader.decode(odd).audio != nullptr, "cargar: nombres con cualquier letra");
+    {
+        CueStore cues(place.getChildFile(utf8("áéí 東.json")));
+        CueStore::Cues saved{};
+        saved[3] = 1234.5;
+        check(cues.save(odd, saved) && CueStore(place.getChildFile(utf8("áéí 東.json"))).find(odd) == saved, "cargar: y sus hot cues se guardan");
+    }
+
+    const auto cut = place.getChildFile("cortado.aiff");
+    tone(aiff, cut, 16, 44100);
+    patched(cut, [](juce::MemoryBlock& data) { data.setSize(data.getSize() / 2); }); // como en una descarga a medias
+    const auto half = loader.decode(cut);
+    check(half.audio != nullptr && half.audio->frames() > 22000 && half.audio->frames() < 22200, "cargar: un AIFF cortado dura lo que hay, no lo que promete");
+
+    const auto wild = place.getChildFile("disparatado.wav");
+    tone(wav, wild, 32, 44100);
+    const auto clean = loader.decode(wild);
+    patched(wild, [](juce::MemoryBlock& data) {
+        const float huge = 3.0e38f;
+        for (int i = 0; i < 40; ++i) data.copyFrom(&huge, static_cast<int>(data.getSize()) / 2 / 4 * 4 + 4 * i, 4);
+    });
+    const auto rough = loader.decode(wild);
+    check(clean.info != nullptr && rough.info != nullptr && std::abs(clean.info->autoGain - rough.info->autoGain) < 0.5f, "cargar: unos valores disparatados no cambian el volumen de la canción");
+
+    // Con bytes cambiados o faltando: se carga lo que se pueda o se dice que no, pero nunca se cae.
+    juce::Random random(7);
+    bool sound = true;
+    const std::pair<juce::AudioFormat*, const char*> formats[] = {{&wav, "roto.wav"}, {&aiff, "roto.aiff"}, {&flac, "roto.flac"}};
+    for (const auto& [format, name] : formats) {
+        const auto file = place.getChildFile(name);
+        tone(*format, file, 16, 20000);
+        juce::MemoryBlock good;
+        file.loadFileAsData(good);
+        for (int round = 0; round < 150; ++round) {
+            auto bad = good;
+            for (int i = 0; i < 1 + round % 6; ++i) bad[random.nextInt(round % 2 == 0 ? 100 : static_cast<int>(bad.getSize()))] = static_cast<char>(random.nextInt(256));
+            if (round % 5 == 0) bad.setSize(static_cast<size_t>(random.nextInt(static_cast<int>(bad.getSize()))));
+            file.replaceWithData(bad.getData(), bad.getSize());
+            const auto r = loader.decode(file);
+            sound = sound && (r.audio != nullptr ? std::isfinite(r.info->autoGain) && (format == &flac || r.audio->frames() <= 20100) : r.error.isNotEmpty());
+        }
+    }
+    check(sound, "cargar: archivos dañados");
 }
 
 void testHistory(const juce::File& folder) {
@@ -804,6 +875,7 @@ int main(int argc, char** argv) {
     const auto folder = temporary.getFile();
     folder.createDirectory();
     testRecorder(folder);
+    testLoader(folder);
     testHistory(folder);
     testApp(folder, arguments);
     if (arguments.size() > 2 && juce::SystemStats::getEnvironmentVariable("VYNL_PRUEBA_AUDIO", {}).isNotEmpty()) testAudio(folder, arguments);

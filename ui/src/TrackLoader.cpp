@@ -66,20 +66,25 @@ LoadResult TrackLoader::decode(const juce::File& file) {
     if (reader == nullptr) return fail("formato no reconocido o archivo dañado");
     if (reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0 || reader->numChannels < 1)
         return fail("no contiene audio");
-    if (static_cast<double>(reader->lengthInSamples) / reader->sampleRate > kMaxSeconds)
+    // WAV y AIFF no comprimen: si la cabecera promete más de lo que ocupa el archivo, está cortado.
+    std::int64_t length = reader->lengthInSamples;
+    if (file.hasFileExtension("wav;aif;aiff") && reader->bitsPerSample > 0)
+        length = std::min<std::int64_t>(length, file.getSize() * 8 / (static_cast<std::int64_t>(reader->bitsPerSample) * reader->numChannels));
+    if (length <= 0) return fail("no contiene audio");
+    if (static_cast<double>(length) / reader->sampleRate > kMaxSeconds)
         return fail("dura más de una hora y todavía no se admite");
 
     auto track = std::make_unique<vynl::Track>();
     track->sampleRate = reader->sampleRate;
-    const auto total = static_cast<std::size_t>(reader->lengthInSamples);
+    const auto total = static_cast<std::size_t>(length);
     track->left.resize(total);
     track->right.resize(total);
 
     const auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
-    for (std::int64_t start = 0; start < reader->lengthInSamples; start += kReadBlock) {
+    for (std::int64_t start = 0; start < length; start += kReadBlock) {
         if (job != nullptr && job->shouldExit()) return fail("carga cancelada");
         const auto count = static_cast<int>(
-            std::min<std::int64_t>(kReadBlock, reader->lengthInSamples - start));
+            std::min<std::int64_t>(kReadBlock, length - start));
         float* channels[] = {track->left.data() + start, track->right.data() + start};
         juce::AudioBuffer<float> view(channels, 2, count);
         // Un archivo mono se copia a los dos canales.
@@ -91,10 +96,10 @@ LoadResult TrackLoader::decode(const juce::File& file) {
             track->right.resize(static_cast<std::size_t>(start));
             break;
         }
-        // Un WAV en coma flotante puede traer NaN o infinitos.
+        // Un WAV en coma flotante dañado puede traer NaN, infinitos o valores disparatados.
         for (auto* channel : channels)
             for (int i = 0; i < count; ++i)
-                if (!std::isfinite(channel[i])) channel[i] = 0.0f;
+                if (!(std::abs(channel[i]) < 64.0f)) channel[i] = 0.0f;
     }
 
     auto info = std::make_shared<LoadedTrack>();
