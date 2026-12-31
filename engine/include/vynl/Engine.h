@@ -174,7 +174,7 @@ private:
     std::atomic<TwoChannelMode> twoChannelMode_{TwoChannelMode::masterStereo};
 
     std::atomic<bool> limiterOn_{false};
-    bool limiting_ = false;
+    float limiterMix_ = 0.0f;
     std::unique_ptr<class Limiter> limiter_;
 
     double outputRate_ = 48000.0;

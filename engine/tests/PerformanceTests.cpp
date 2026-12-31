@@ -292,6 +292,18 @@ TEST_CASE("Con quantize un hot cue junto al principio conserva el golpe") {
     }
 }
 
+TEST_CASE("Poner y quitar el limitador sonando no produce chasquidos") {
+    Rig r(110.0, 0.5);
+    r.e.play(0);
+    std::vector<float> all;
+    for (int i = 0; i < 8; ++i) {
+        r.e.setLimiter(i % 2 == 0);
+        const auto x = render(r.e, 9709);
+        all.insert(all.end(), x.begin(), x.end());
+    }
+    CHECK(steepest(all) < 0.02); // el tono sube 0,0072 por muestra
+}
+
 TEST_CASE("El limitador contiene los picos sin recortar la onda") {
     Rig r(220.0, 0.9);
     r.e.setTrim(0, 9.0f); // 2,5 veces por encima

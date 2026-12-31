@@ -427,10 +427,8 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
     const bool split = channelCount == 2
         && twoChannelMode_.load(std::memory_order_relaxed) == TwoChannelMode::splitCue;
 
-    if (const bool on = limiterOn_.load(std::memory_order_relaxed); on != limiting_) {
-        limiting_ = on;
-        limiter_->reset();
-    }
+    // El limitador retrasa la señal: siempre recibe audio, y al ponerlo o quitarlo se funde.
+    const float limiterStep = (limiterOn_.load(std::memory_order_relaxed) ? 1.0f : -1.0f) / static_cast<float>(kSmoothingSeconds * outputRate_);
     const auto write = [&](int channel, int frame, float value) noexcept {
         if (channel < channelCount && outputs[channel] != nullptr) outputs[channel][frame] = value;
     };
@@ -476,7 +474,11 @@ void Engine::process(float* const* outputs, int channelCount, int frames, float*
         const float phonesLeft = phones(cue.left, master.left);
         const float phonesRight = phones(cue.right, master.right);
         StereoSample loud{master.left * masterGainNow_, master.right * masterGainNow_};
-        if (limiting_) loud = limiter_->process(loud);
+        const auto limited = limiter_->process(loud);
+        limiterMix_ = std::clamp(limiterMix_ + limiterStep, 0.0f, 1.0f);
+        if (limiterMix_ >= 1.0f) loud = limited;
+        else if (limiterMix_ > 0.0f)
+            loud = {loud.left + (limited.left - loud.left) * limiterMix_, loud.right + (limited.right - loud.right) * limiterMix_};
         const float masterLeft = limit(loud.left);
         const float masterRight = limit(loud.right);
 
