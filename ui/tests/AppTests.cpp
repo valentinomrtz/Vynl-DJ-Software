@@ -2,6 +2,7 @@
 // guarda capturas; con canciones detrás, las carga en A y B.
 #include "../src/TrackLoader.h"
 #include "../src/CueStore.h"
+#include "../src/GridStore.h"
 #include "../src/MainComponent.h"
 
 namespace {
@@ -84,6 +85,21 @@ void testLoader(const juce::File& folder) {
         CueStore::Cues saved{};
         saved[3] = 1234.5;
         check(cues.save(odd, saved) && CueStore(place.getChildFile(utf8("áéí 東.json"))).find(odd) == saved, "cargar: y sus hot cues se guardan");
+    }
+
+    {
+        const auto spoilt = place.getChildFile("estropeado.json"), copy = place.getChildFile("estropeado.json.copia");
+        const juce::String text("{\"C:\\\\a.mp3\": [1, 2, 3");
+        spoilt.replaceWithText(text);
+        CueStore(spoilt).save(odd, {});
+        check(copy.loadFileAsString() == text, "cargar: unos hot cues ilegibles se apartan antes de escribir encima");
+        copy.deleteFile();
+        spoilt.replaceWithText(text);
+        GridStore(spoilt).save(odd, {10.0, 128.0});
+        check(copy.loadFileAsString() == text, "cargar: y unas rejillas también");
+        copy.deleteFile();
+        GridStore(spoilt).save(odd, {20.0, 128.0});
+        check(!copy.exists(), "cargar: si se leen bien no hay copia");
     }
 
     const auto cut = place.getChildFile("cortado.aiff");

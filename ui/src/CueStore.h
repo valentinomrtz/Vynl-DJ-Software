@@ -9,7 +9,10 @@ public:
     using Cues = std::array<double, 8>; // milisegundos; negativo = vacío
 
     explicit CueStore(juce::File file) : file_(std::move(file)), data_(juce::JSON::parse(file_)) {
-        if (data_.getDynamicObject() == nullptr) data_ = juce::var(new juce::DynamicObject());
+        if (data_.getDynamicObject() != nullptr) return;
+        // Ilegible: se guarda una copia, porque al guardar se escribe encima.
+        if (file_.getSize() > 0) file_.copyFileTo(file_.getSiblingFile(file_.getFileName() + ".copia"));
+        data_ = juce::var(new juce::DynamicObject());
     }
     std::optional<Cues> find(const juce::File& track) const {
         const auto* list = data_.getProperty(track.getFullPathName(), {}).getArray();

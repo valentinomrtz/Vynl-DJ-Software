@@ -17,6 +17,8 @@ public:
                 const Saved saved{entry.value.getProperty("primero", -1.0), entry.value.getProperty("bpm", 0.0)};
                 if (saved.firstMs >= 0.0 && saved.bpm > 0.0) grids_[entry.name.toString()] = saved;
             }
+        else if (file_.getSize() > 0) // ilegible: se guarda una copia, porque al guardar se escribe encima
+            file_.copyFileTo(file_.getSiblingFile(file_.getFileName() + ".copia"));
     }
     std::optional<Saved> find(const juce::File& track) const {
         const auto it = grids_.find(track.getFullPathName());
