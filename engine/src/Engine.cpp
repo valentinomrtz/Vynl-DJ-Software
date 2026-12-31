@@ -21,10 +21,10 @@ void storeClamped(std::atomic<T>& target, T value, T low, T high) {
 template <typename T>
 void approach(T& current, T target, float amount) noexcept {
     const T difference = target - current;
-    // Cerrar el tramo final evita denormales y da el valor exacto.
-    current = std::abs(difference) < static_cast<T>(1.0e-6)
-                  ? target
-                  : current + difference * static_cast<T>(amount);
+    const T next = current + difference * static_cast<T>(amount);
+    // Cerrar el tramo final evita denormales y da el valor exacto. Cerca del destino el paso puede
+    // ser menor que la precisión del número: sin mirarlo se quedaría siempre a las puertas.
+    current = std::abs(difference) < static_cast<T>(1.0e-6) || next == current ? target : next;
 }
 
 float limit(float x) noexcept { return std::clamp(x, -1.0f, 1.0f); }

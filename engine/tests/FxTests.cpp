@@ -346,6 +346,25 @@ TEST_CASE("Coste de cada efecto", "[.coste]") {
     }
 }
 
+TEST_CASE("Con los stems otra vez enteros suena el original exacto") {
+    Engine touched(1), untouched(1);
+    for (auto* e : {&touched, &untouched}) {
+        auto t = tone(330.0, 240000);
+        auto stems = std::make_unique<Stems>();
+        for (auto& s : stems->data)
+            for (int i = 0; i < 2 * 240000; ++i) s.push_back(static_cast<std::int16_t>(i % 700));
+        REQUIRE(t->attach(std::move(stems)));
+        e->load(0, std::move(t));
+        e->play(0);
+    }
+    touched.setStemLevel(0, Stem::drums, 0.0f);
+    render(touched, 24000);
+    touched.setStemLevel(0, Stem::drums, 1.0f);
+    render(touched, 48000);
+    render(untouched, 72000);
+    CHECK(render(touched, 4800) == render(untouched, 4800));
+}
+
 TEST_CASE("Los stems se quitan y se ponen sin tocar el original") {
     // Cada stem, un tono distinto; la melodía es lo que sobra.
     constexpr int frames = 96000;

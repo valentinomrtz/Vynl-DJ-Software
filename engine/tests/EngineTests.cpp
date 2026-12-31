@@ -491,6 +491,23 @@ TEST_CASE("Un archivo con valores disparatados no deja el deck mudo ni manda bas
     }
 }
 
+TEST_CASE("Al devolver a cero el ecualizador la señal vuelve a pasar intacta") {
+    for (const float db : {6.0f, 3.0f, -12.0f, -40.0f}) {
+        CAPTURE(db);
+        Engine touched(1), untouched(1);
+        for (auto* e : {&touched, &untouched}) {
+            REQUIRE(e->load(0, sine(110.0, 480000)));
+            e->play(0);
+        }
+        for (const auto band : {EqBand::low, EqBand::mid, EqBand::high}) touched.setEq(0, band, db);
+        run(touched, 24000);
+        for (const auto band : {EqBand::low, EqBand::mid, EqBand::high}) touched.setEq(0, band, 0.0f);
+        run(touched, 48000);
+        run(untouched, 72000);
+        CHECK(run(touched, 4800).data[0] == run(untouched, 4800).data[0]);
+    }
+}
+
 TEST_CASE("Ganancia y filtro") {
     CHECK_THAT(relativeLevel(1000.0, [](Engine& e) { e.setTrim(0, -6.0f); }), WithinAbs(0.501, 0.01));
     CHECK(relativeLevel(5000.0, [](Engine& e) { e.setFilter(0, -0.8f); }) < 0.05f);

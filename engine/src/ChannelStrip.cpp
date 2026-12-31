@@ -13,6 +13,11 @@ constexpr float kDamping = 1.0f / 1.1f; // resonancia suave del filtro
 float towards(float current, float target, float step) noexcept {
     return current + std::clamp(target - current, -step, step);
 }
+// Al final el paso no llega a mover el número: ahí se cierra, o nunca sería exacto.
+void settle(float& current, float target) noexcept {
+    const float next = current + (target - current) * 0.004f;
+    current = std::abs(target - next) < 1.0e-5f || next == current ? target : next;
+}
 // Al mínimo, la banda desaparece del todo.
 float bandGain(float db) noexcept { return db <= -40.0f ? 0.0f : std::pow(10.0f, db / 20.0f); }
 } // namespace
@@ -98,14 +103,10 @@ StereoSample ChannelStrip::process(StereoSample in, const StripSettings& target)
         untilUpdate_ = kUpdateFrames - 1;
         update(target);
     }
-    if (trim_ != trimTarget_) {
-        trim_ += (trimTarget_ - trim_) * 0.004f;
-        if (std::abs(trimTarget_ - trim_) < 1.0e-5f) trim_ = trimTarget_;
-    }
+    if (trim_ != trimTarget_) settle(trim_, trimTarget_);
     bool flat = true;
     for (std::size_t i = 0; i < 3; ++i) {
-        eq_[i] += (eqTarget_[i] - eq_[i]) * 0.004f;
-        if (std::abs(eqTarget_[i] - eq_[i]) < 1.0e-5f) eq_[i] = eqTarget_[i];
+        settle(eq_[i], eqTarget_[i]);
         flat = flat && eq_[i] == 1.0f;
     }
     eqWet_ = towards(eqWet_, flat ? 0.0f : 1.0f, eqWetStep_);
